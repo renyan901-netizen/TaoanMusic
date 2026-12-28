@@ -1,0 +1,4 @@
+# Optional Vite configuration. Copy to .env.local to enable your own services.
+VITE_UPDATE_MANIFEST_URL=
+VITE_LISTEN_TOGETHER_URL=
+VITE_CLOUD_SYNC_URL=

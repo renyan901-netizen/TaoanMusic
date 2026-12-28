@@ -1,0 +1,6 @@
+# Copy to local.properties or use the corresponding environment variables.
+# sdk.dir=C:/Android/Sdk
+# TAOAN_RELEASE_KEYSTORE=C:/path/to/your-signing.jks
+# TAOAN_RELEASE_STORE_PASSWORD=YOUR_STORE_PASSWORD
+# TAOAN_RELEASE_KEY_ALIAS=YOUR_KEY_ALIAS
+# TAOAN_RELEASE_KEY_PASSWORD=YOUR_KEY_PASSWORD

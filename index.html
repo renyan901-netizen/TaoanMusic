@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#111216" />
+    <link rel="icon" type="image/png" href="/app-icon.png" />
+    <link rel="preload" as="image" href="/app-icon.png" />
+    <title>TAMusic</title>
+    <style>html,body,#root{background:#111216;margin:0;padding:0;}</style>
+    <script>
+      // Legacy Android TV / Projector WebView (Chrome 66~98) ES5 Polyfills & Black-Screen Guard
+      (function () {
+        try {
+          if (typeof globalThis === 'undefined') { window.globalThis = window; }
+          if (!Object.hasOwn) {
+            Object.hasOwn = function (obj, prop) { return Object.prototype.hasOwnProperty.call(obj, prop); };
+          }
+          if (!Object.fromEntries) {
+            Object.fromEntries = function (entries) {
+              var out = {};
+              if (entries) {
+                var arr = Array.from(entries);
+                for (var i = 0; i < arr.length; i++) { out[arr[i][0]] = arr[i][1]; }
+              }
+              return out;
+            };
+          }
+          if (!Array.prototype.flat) {
+            Array.prototype.flat = function (depth) {
+              var d = depth === undefined ? 1 : Number(depth);
+              var res = [];
+              (function flatten(a, lv) {
+                for (var i = 0; i < a.length; i++) {
+                  if (Array.isArray(a[i]) && lv > 0) flatten(a[i], lv - 1);
+                  else if (i in a) res.push(a[i]);
+                }
+              })(this, d);
+              return res;
+            };
+          }
+          if (!Array.prototype.flatMap) {
+            Array.prototype.flatMap = function (fn, thisArg) {
+              return this.map(fn, thisArg).flat(1);
+            };
+          }
+          if (typeof queueMicrotask !== 'function') {
+            window.queueMicrotask = function (cb) { Promise.resolve().then(cb); };
+          }
+          if (!String.prototype.trimStart) {
+            String.prototype.trimStart = String.prototype.trimLeft || function () { return this.replace(/^\s+/, ''); };
+          }
+          if (!String.prototype.trimEnd) {
+            String.prototype.trimEnd = String.prototype.trimRight || function () { return this.replace(/\s+$/, ''); };
+          }
+          if (!Array.prototype.at) {
+            Array.prototype.at = function (n) { n = Math.trunc(n) || 0; if (n < 0) n += this.length; return (n < 0 || n >= this.length) ? undefined : this[n]; };
+          }
+          if (!String.prototype.at) {
+            String.prototype.at = function (n) { n = Math.trunc(n) || 0; if (n < 0) n += this.length; return (n < 0 || n >= this.length) ? undefined : this.charAt(n); };
+          }
+          if (!String.prototype.replaceAll) {
+            String.prototype.replaceAll = function (search, repl) {
+              if (search instanceof RegExp) return this.replace(search, repl);
+              return this.split(String(search)).join(String(repl));
+            };
+          }
+          if (!Promise.allSettled) {
+            Promise.allSettled = function (promises) {
+              return Promise.all(Array.from(promises).map(function (p) {
+                return Promise.resolve(p).then(
+                  function (v) { return { status: 'fulfilled', value: v }; },
+                  function (r) { return { status: 'rejected', reason: r }; }
+                );
+              }));
+            };
+          }
+          if (typeof crypto !== 'undefined' && !crypto.randomUUID) {
+            crypto.randomUUID = function () {
+              return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+                var r = (Math.random() * 16) | 0;
+                return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+              });
+            };
+          }
+          if (typeof structuredClone === 'undefined') {
+            window.structuredClone = function (v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); };
+          }
+          if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
+            AbortSignal.timeout = function (ms) {
+              var c = new AbortController();
+              setTimeout(function () { c.abort(); }, ms);
+              return c.signal;
+            };
+          }
+          if (!String.prototype.matchAll) {
+            String.prototype.matchAll = function (regexp) {
+              var str = String(this);
+              var flags = regexp instanceof RegExp ? regexp.flags : 'g';
+              if (flags.indexOf('g') === -1) flags += 'g';
+              var re = new RegExp(regexp instanceof RegExp ? regexp.source : String(regexp), flags);
+              var matches = [];
+              var m;
+              while ((m = re.exec(str)) !== null) {
+                matches.push(m);
+                if (m[0] === '') re.lastIndex++;
+              }
+              var idx = 0;
+              var iter = {
+                next: function () {
+                  return idx < matches.length ? { value: matches[idx++], done: false } : { value: undefined, done: true };
+                }
+              };
+              if (typeof Symbol !== 'undefined' && Symbol.iterator) {
+                iter[Symbol.iterator] = function () { return iter; };
+              }
+              return iter;
+            };
+          }
+          if (typeof AggregateError === 'undefined') {
+            window.AggregateError = function AggregateError(errors, message) {
+              var err = new Error(message || 'All promises were rejected');
+              err.name = 'AggregateError';
+              err.errors = errors ? Array.from(errors) : [];
+              return err;
+            };
+          }
+          if (!Promise.any) {
+            Promise.any = function (promises) {
+              return new Promise(function (resolve, reject) {
+                var arr = Array.from(promises || []);
+                if (!arr.length) return reject(new AggregateError([], 'All promises were rejected'));
+                var errs = new Array(arr.length);
+                var remaining = arr.length;
+                arr.forEach(function (p, i) {
+                  Promise.resolve(p).then(resolve, function (e) {
+                    errs[i] = e;
+                    if (--remaining === 0) reject(new AggregateError(errs, 'All promises were rejected'));
+                  });
+                });
+              });
+            };
+          }
+          if (typeof WeakRef === 'undefined') {
+            window.WeakRef = function WeakRef(target) { this._t = target; };
+            window.WeakRef.prototype.deref = function () { return this._t; };
+          }
+          if (typeof FinalizationRegistry === 'undefined') {
+            window.FinalizationRegistry = function FinalizationRegistry() {};
+            window.FinalizationRegistry.prototype.register = function () {};
+            window.FinalizationRegistry.prototype.unregister = function () {};
+          }
+          if (typeof Element !== 'undefined' && !Element.prototype.replaceChildren) {
+            var _replaceChildren = function () {
+              while (this.lastChild) this.removeChild(this.lastChild);
+              for (var i = 0; i < arguments.length; i++) {
+                var n = arguments[i];
+                this.appendChild(typeof n === 'string' ? document.createTextNode(n) : n);
+              }
+            };
+            Element.prototype.replaceChildren = _replaceChildren;
+            if (typeof DocumentFragment !== 'undefined' && !DocumentFragment.prototype.replaceChildren) {
+              DocumentFragment.prototype.replaceChildren = _replaceChildren;
+            }
+          }
+          if (typeof Element !== 'undefined' && !Element.prototype.toggleAttribute) {
+            Element.prototype.toggleAttribute = function (name, force) {
+              var has = this.hasAttribute(name);
+              if (force === undefined) {
+                if (has) { this.removeAttribute(name); return false; }
+                this.setAttribute(name, ''); return true;
+              }
+              if (force) { this.setAttribute(name, ''); return true; }
+              this.removeAttribute(name); return false;
+            };
+          }
+          if (typeof Intl !== 'undefined' && typeof Intl.Segmenter !== 'function') {
+            Intl.Segmenter = function Segmenter(locales, options) {
+              this._locale = (Array.isArray(locales) ? locales[0] : locales) || 'zh-CN';
+              this._granularity = (options && options.granularity) || 'grapheme';
+            };
+            Intl.Segmenter.prototype.resolvedOptions = function () {
+              return { locale: this._locale, granularity: this._granularity };
+            };
+            Intl.Segmenter.prototype.segment = function (input) {
+              var str = String(input == null ? '' : input);
+              var gran = this._granularity;
+              var segs = [];
+              if (gran === 'word') {
+                var re = /([A-Za-z0-9_]+)|([\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af])|(\s+)|([^\sA-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+)/g;
+                var m;
+                while ((m = re.exec(str)) !== null) {
+                  segs.push({ segment: m[0], index: m.index, input: str, isWordLike: Boolean(m[1] || m[2]) });
+                }
+              } else if (gran === 'sentence') {
+                var sre = /[^.!?。！？\n]+[.!?。！？\n]*/g;
+                var sm;
+                while ((sm = sre.exec(str)) !== null) {
+                  segs.push({ segment: sm[0], index: sm.index, input: str });
+                }
+              } else {
+                var i = 0;
+                while (i < str.length) {
+                  var code = str.charCodeAt(i);
+                  var step = (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) ? 2 : 1;
+                  segs.push({ segment: str.slice(i, i + step), index: i, input: str });
+                  i += step;
+                }
+              }
+              var res = {
+                containing: function (idx) {
+                  var n = Math.trunc(idx) || 0;
+                  if (n < 0 || n >= str.length) return undefined;
+                  for (var k = 0; k < segs.length; k++) {
+                    var s = segs[k];
+                    if (n >= s.index && n < s.index + s.segment.length) return s;
+                  }
+                  return undefined;
+                }
+              };
+              if (typeof Symbol !== 'undefined' && Symbol.iterator) {
+                res[Symbol.iterator] = function () {
+                  var p = 0;
+                  return {
+                    next: function () {
+                      return p < segs.length ? { value: segs[p++], done: false } : { value: undefined, done: true };
+                    }
+                  };
+                };
+              }
+              return res;
+            };
+          }
+          if (typeof Intl !== 'undefined' && typeof Intl.RelativeTimeFormat !== 'function') {
+            Intl.RelativeTimeFormat = function () {};
+            Intl.RelativeTimeFormat.prototype.format = function (v, u) { return String(v) + ' ' + String(u || ''); };
+          }
+          if (typeof Intl !== 'undefined' && typeof Intl.ListFormat !== 'function') {
+            Intl.ListFormat = function () {};
+            Intl.ListFormat.prototype.format = function (list) { return Array.from(list || []).join(', '); };
+          }
+        } catch (e) {}
+
+        var bootErr = '';
+        window.addEventListener('error', function (ev) {
+          if (!bootErr) bootErr = (ev && (ev.message || (ev.error && ev.error.message))) || 'Script Error';
+        });
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (!bootErr) bootErr = (ev && ev.reason && (ev.reason.message || String(ev.reason))) || 'Promise Error';
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.childNodes.length === 0) {
+            var ua = (navigator && navigator.userAgent) || '';
+            var m = ua.match(/Chrome\/(\d+)/);
+            var ver = m ? ('WebView ' + m[1]) : 'Unknown WebView';
+            root.innerHTML =
+              '<div style="min-height:100vh;background:#111216;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;font-family:sans-serif;">' +
+              '<div style="font-size:20px;font-weight:700;margin-bottom:10px;">TaoanMusic 启动兼容检测</div>' +
+              '<div style="font-size:13px;color:rgba(255,255,255,0.7);max-width:460px;line-height:1.6;">' +
+              '当前设备内核：' + ver + '<br/>' + (bootErr ? ('错误详情：' + bootErr) : '界面加载超时，请尝试升级设备 Android System WebView 或重新打开') +
+              '</div></div>';
+          }
+        }, 5500);
+      })();
+
+      try {
+        var t = localStorage.getItem('tamusic_ai_theme_v1');
+        var bg = '#111216';
+        if (t === 'pure_white') bg = '#f3f1ec';
+        else if (t === 'pure_black') bg = '#0c0d10';
+        document.documentElement.style.background = bg;
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute('content', bg);
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

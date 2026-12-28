@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>TaoanMusic 桌面歌词</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        margin: 0;
+        padding: 0;
+      }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      }
+      .shell {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 18px;
+        border-radius: 18px;
+        transition: background 0.2s ease, border-color 0.2s ease;
+        -webkit-app-region: drag;
+        border: 1px solid transparent;
+      }
+      body:not(.locked) .shell:hover {
+        background: rgba(17, 18, 22, 0.52);
+        border-color: rgba(255, 255, 255, 0.16);
+      }
+      .toolbar {
+        position: absolute;
+        top: 6px;
+        right: 10px;
+        display: flex;
+        gap: 6px;
+        opacity: 0;
+        transition: opacity 0.18s ease;
+        -webkit-app-region: no-drag;
+      }
+      body:not(.locked) .shell:hover .toolbar {
+        opacity: 1;
+      }
+      .btn {
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        color: #fff;
+        font-size: 11px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: rgba(255, 255, 255, 0.26);
+      }
+      .main-line {
+        font-size: 26px;
+        font-weight: 700;
+        color: #ffffff;
+        text-align: center;
+        letter-spacing: 0.02em;
+        text-shadow:
+          0 2px 10px rgba(0, 0, 0, 0.85),
+          0 0 2px rgba(0, 0, 0, 0.95);
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .sub-line {
+        margin-top: 4px;
+        font-size: 13px;
+        font-weight: 500;
+        color: rgba(255, 255, 255, 0.72);
+        text-align: center;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="toolbar">
+        <button class="btn" id="btnSmaller" title="缩小字号">A-</button>
+        <button class="btn" id="btnLarger" title="放大字号">A+</button>
+        <button class="btn" id="btnLock" title="锁定穿透（可在系统托盘解锁）">锁定穿透</button>
+        <button class="btn" id="btnClose" title="关闭桌面歌词">×</button>
+      </div>
+      <div class="main-line" id="mainLine">TaoanMusic · 桌面歌词</div>
+      <div class="sub-line" id="subLine">拖动此处可自由调整位置</div>
+    </div>
+    <script>
+      const mainEl = document.getElementById('mainLine');
+      const subEl = document.getElementById('subLine');
+      let fontSize = 26;
+
+      document.getElementById('btnSmaller').onclick = () => {
+        fontSize = Math.max(16, fontSize - 2);
+        mainEl.style.fontSize = fontSize + 'px';
+      };
+      document.getElementById('btnLarger').onclick = () => {
+        fontSize = Math.min(40, fontSize + 2);
+        mainEl.style.fontSize = fontSize + 'px';
+      };
+      document.getElementById('btnLock').onclick = () => {
+        window.taoanDesktop?.setDesktopLyricsLock(true);
+      };
+      document.getElementById('btnClose').onclick = () => {
+        window.taoanDesktop?.toggleDesktopLyrics();
+      };
+
+      window.taoanDesktop?.onDesktopLyricsLine((payload) => {
+        if (!payload) return;
+        mainEl.textContent = payload.current || payload.title || 'TaoanMusic';
+        subEl.textContent = payload.next || payload.artist || '';
+      });
+
+      window.taoanDesktop?.onDesktopLyricsLockChanged((locked) => {
+        document.body.classList.toggle('locked', Boolean(locked));
+      });
+    </script>
+  </body>
+</html>

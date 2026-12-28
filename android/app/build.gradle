@@ -1,0 +1,105 @@
+apply plugin: 'com.android.application'
+
+def signingProperties = new Properties()
+def signingPropertiesFile = rootProject.file('local.properties')
+if (signingPropertiesFile.isFile()) {
+    signingPropertiesFile.withInputStream { signingProperties.load(it) }
+}
+
+def signingValue = { name ->
+    providers.environmentVariable(name).orElse(providers.provider {
+        signingProperties.getProperty(name, '')
+    }).get()
+}
+def releaseKey = signingValue('TAOAN_RELEASE_KEYSTORE')
+def releaseStorePass = signingValue('TAOAN_RELEASE_STORE_PASSWORD')
+def releaseAlias = signingValue('TAOAN_RELEASE_KEY_ALIAS')
+def releaseKeyPass = signingValue('TAOAN_RELEASE_KEY_PASSWORD')
+def releaseCredentials = [releaseKey, releaseStorePass, releaseAlias, releaseKeyPass]
+def hasReleaseSigning = releaseCredentials.every { it }
+if (!hasReleaseSigning && releaseCredentials.any { it }) {
+    throw new GradleException('Set all four TAOAN_RELEASE signing variables or leave them all blank.')
+}
+
+android {
+    namespace "com.tamusic.app"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.tamusic.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 26
+        versionName "t_V0.0.26"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile rootProject.file(releaseKey)
+                storePassword releaseStorePass
+                keyAlias releaseAlias
+                keyPassword releaseKeyPass
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
+    }
+    flavorDimensions "channel"
+    productFlavors {
+        beta {
+            dimension "channel"
+            applicationId "com.tamusic.app"
+            versionCode 174
+            versionName "t_V0.0.174"
+        }
+        official {
+            dimension "channel"
+            applicationId "com.tananmusic.app"
+            versionCode 145
+            versionName "V0.0.145"
+        }
+    }
+    buildTypes {
+        release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
