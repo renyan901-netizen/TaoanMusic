@@ -20,6 +20,13 @@ import {
 } from '../../core/trackClassifier';
 import { ArtCover } from '../glass/ArtCover';
 import { getPlatformShortName, PlatformBadge } from '../glass/PlatformBadge';
+import { PlaylistCoverWallModal } from './PlaylistCoverWallModal';
+import {
+  getCachedLikedTracksSync,
+  loadCachedLikedTracks,
+  saveCachedLikedTracks,
+  warmCoverWallThumbnails,
+} from '../../core/coverWallCache';
 import type { MusicPlatform, UnifiedTrack } from '../../types/music';
 
 export const DetailOverlay: React.FC = () => {
@@ -70,6 +77,7 @@ export const DetailOverlay: React.FC = () => {
   const [artistLoadingMore, setArtistLoadingMore] = useState(false);
   const [artistLoadError, setArtistLoadError] = useState(false);
   const [playlistQuery, setPlaylistQuery] = useState('');
+  const [coverWallOpen, setCoverWallOpen] = useState(false);
   // Multi-dimensional playlist filter state
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [filterArtist, setFilterArtist] = useState<string>('');
@@ -170,6 +178,7 @@ export const DetailOverlay: React.FC = () => {
       setRemoteTracks([]);
       setLoading(false);
       setPlaylistQuery('');
+      setCoverWallOpen(false);
       setFilterModalOpen(false);
       setFilterArtist('');
       setFilterLanguage('');
@@ -193,6 +202,7 @@ export const DetailOverlay: React.FC = () => {
     }
     setArtistPage(1);
     setPlaylistQuery('');
+    setCoverWallOpen(false);
     setFilterModalOpen(false);
     setFilterArtist('');
     setFilterLanguage('');
@@ -208,11 +218,38 @@ export const DetailOverlay: React.FC = () => {
     setArtistLoadError(false);
 
     if (type === 'liked') {
-      setLoading(true);
+      if (likedTab === 'LOCAL') {
+        setRemoteTracks([]);
+        setLoading(false);
+        return () => {
+          cancelled = true;
+        };
+      }
+      const memCached = getCachedLikedTracksSync(likedTab);
+      if (memCached && memCached.length > 0) {
+        setRemoteTracks(memCached);
+        setLoading(false);
+        warmCoverWallThumbnails(memCached, { maxCount: 96, concurrency: 4 });
+      } else {
+        setLoading(true);
+        void loadCachedLikedTracks(likedTab).then((idbList) => {
+          if (!cancelled && seq === artistSeqRef.current && idbList && idbList.length > 0) {
+            setRemoteTracks((cur) => (cur.length > 0 ? cur : idbList));
+            setLoading(false);
+            warmCoverWallThumbnails(idbList, { maxCount: 96, concurrency: 4 });
+          }
+        });
+      }
       void fetchLikedDetailTracks(likedTab).then((list) => {
         if (!cancelled && seq === artistSeqRef.current) {
-          setRemoteTracks(list);
+          if (list.length > 0 || !memCached?.length) {
+            setRemoteTracks(list);
+          }
           setLoading(false);
+          if (list.length > 0) {
+            saveCachedLikedTracks(likedTab, list);
+            warmCoverWallThumbnails(list, { maxCount: 110, concurrency: 4 });
+          }
         }
       });
     } else if (type === 'artist' && artistMeta) {
@@ -664,6 +701,47 @@ export const DetailOverlay: React.FC = () => {
           全部下载
         </button>
       </div>
+
+      {/* Interactive Cover Wall Entry Strip — pinned at top of EVERY playlist (including "我喜欢的音乐") */}
+      {displayTracks.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setFilterModalOpen(false);
+            setMoveModal(null);
+            setCoverWallOpen(true);
+          }}
+          className="w-full mb-3 p-2.5 rounded-[22px] liquid-glass border border-white/20 flex items-center justify-between gap-3 text-left tap-spring shrink-0"
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex -space-x-2 shrink-0">
+              {displayTracks.slice(0, 5).map((t, idx) => (
+                <div
+                  key={`cw_${t.id}_${idx}`}
+                  style={{ zIndex: 5 - idx }}
+                  className="w-8 h-8 rounded-[9px] overflow-hidden border border-white/30 shadow-md relative"
+                >
+                  <ArtCover colors={t.colors} coverUrl={t.coverUrl} seed={idx + 1} />
+                </div>
+              ))}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-bold text-white flex items-center gap-1.5">
+                <span>封面墙</span>
+                <span className="px-1.5 py-[1px] rounded-md bg-white/12 text-[9.5px] font-mono text-sky-200">
+                  {displayTracks.length} 张
+                </span>
+              </div>
+              <div className="text-[10px] text-white/55 truncate mt-0.5">
+                自由拖动浏览全部封面方块 · 点击出播放键点播
+              </div>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-white/12 border border-white/20 text-[10.5px] font-semibold text-white/90 shrink-0">
+            进入 →
+          </span>
+        </button>
+      )}
 
       <div className="p-4 rounded-[28px] liquid-glass glass-sheen flex items-center gap-4 mb-4">
         <div
@@ -1340,6 +1418,14 @@ export const DetailOverlay: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Interactive Draggable Playlist Cover Wall */}
+      <PlaylistCoverWallModal
+        open={open && coverWallOpen}
+        cacheKey={type === 'liked' ? `liked:${likedTab}` : `${type}:${id}`}
+        title={heroTitle}
+        tracks={displayTracks}
+        onClose={() => setCoverWallOpen(false)}
+      />
     </section>
   );
 };

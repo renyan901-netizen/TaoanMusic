@@ -8,7 +8,7 @@
 import type { PlatformAccount, LxSourceScript } from '../types/source';
 
 export const APP_NAME = (import.meta.env.VITE_APP_NAME as string) || 'TaoanMusic';
-export const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string) || 'V0.0.145';
+export const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string) || 'V0.0.146';
 
 export const WALLPAPER_PRESETS = [
   { id: 'aurora', name: '柔光漫染', css: 'radial-gradient(circle at 24% 20%, #2b2d38, #111216 74%)' },

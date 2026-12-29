@@ -20,6 +20,7 @@ import {
 import { generateRoomCode, listenTogether } from '../../core/listenTogether';
 import { loginWithCloudFallback, registerWithCloudCheck, syncCurrentAccountWithCloud } from '../../core/cloudSync';
 import { audioEngine } from '../../core/audioEngine';
+import { useRotatedScroll } from '../../core/useRotatedScroll';
 import { importLxSourceFromInput } from '../../core/lxSandbox';
 import { importLxSourcesFromFiles, type BatchImportProgress } from '../../core/zipSourceImporter';
 import {
@@ -64,6 +65,8 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
     openArtistDetail,
     openAddToPlaylist,
     openSettingsOverlay,
+    isFullPlayerOpen,
+    stageLandscape,
     setFullPlayerOpen,
     setLyricView,
     queue,
@@ -89,6 +92,8 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
       openArtistDetail: s.openArtistDetail,
       openAddToPlaylist: s.openAddToPlaylist,
       openSettingsOverlay: s.openSettingsOverlay,
+      isFullPlayerOpen: s.isFullPlayerOpen,
+      stageLandscape: s.stageLandscape,
       setFullPlayerOpen: s.setFullPlayerOpen,
       setLyricView: s.setLyricView,
       queue: s.queue,
@@ -234,6 +239,12 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
   const trackPopupRef = useRef<HTMLDivElement | null>(null);
   const morePopupRef = useRef<HTMLDivElement | null>(null);
   const addPlaylistPopupRef = useRef<HTMLDivElement | null>(null);
+  const rotatedSheetBodyRef = useRef<HTMLDivElement | null>(null);
+  const isLandscapeRotatedSheet =
+    Boolean(isFullPlayerOpen && stageLandscape && activeSheet) &&
+    typeof window !== 'undefined' &&
+    window.innerHeight > window.innerWidth;
+  const rotatedSheetScrollHandlers = useRotatedScroll(isLandscapeRotatedSheet, rotatedSheetBodyRef);
   const [trackPopupPos, setTrackPopupPos] = useState<{ left: number; top: number; flipUp: boolean }>({
     left: 16,
     top: 120,
@@ -277,9 +288,10 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
   // - Guards against Android/iOS soft-keyboard resize scroll falsely dismissing while typing a new playlist name
   useEffect(() => {
     const isFloating =
-      activeSheet === 'more' ||
-      activeSheet === 'addToPlaylist' ||
-      (activeSheet === 'trackMenu' && Boolean(activeTrackMenuTrack));
+      !isLandscapeRotatedSheet &&
+      (activeSheet === 'more' ||
+        activeSheet === 'addToPlaylist' ||
+        (activeSheet === 'trackMenu' && Boolean(activeTrackMenuTrack)));
     if (!isFloating) return;
     let startX = 0;
     let startY = 0;
@@ -361,7 +373,7 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
       window.removeEventListener('wheel', onWheel, { capture: true });
       window.removeEventListener('click', onClickCapture, { capture: true });
     };
-  }, [activeSheet, activeTrackMenuTrack, floatingClosing]);
+  }, [activeSheet, activeTrackMenuTrack, floatingClosing, isLandscapeRotatedSheet]);
 
   // Capture last tap/click coordinates globally (passive, zero overhead) so every openTrackMenu()
   // across the entire app automatically anchors the popup right beside the tapped song button!
@@ -3490,6 +3502,61 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
   const isPlayerMorePopover = activeSheet === 'more';
   const isTrackMenuPopup = activeSheet === 'trackMenu' && Boolean(activeTrackMenuTrack);
   const isAddToPlaylistPopup = activeSheet === 'addToPlaylist';
+
+  if (isLandscapeRotatedSheet) {
+    const isCompactMenu =
+      activeSheet === 'more' || activeSheet === 'sleepTimer' || activeSheet === 'addToPlaylist';
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          left: '50%',
+          top: '50%',
+          width: '100dvh',
+          height: '100vw',
+          transform: 'translate(-50%, -50%) rotate(90deg)',
+          zIndex: 78,
+        }}
+        className="stage-dark-scope overflow-hidden flex items-center justify-center"
+      >
+        <div onClick={closeSheet} className="absolute inset-0 bg-black/58 backdrop-blur-sm" />
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={
+            isCompactMenu
+              ? 'relative z-10 w-[min(340px,62%)] max-h-[86%] rounded-[24px] stage-dark-scope liquid-glass-dark flex flex-col overflow-hidden'
+              : 'absolute inset-x-0 bottom-0 z-10 mx-auto w-[min(540px,86%)] max-h-[88%] rounded-t-[26px] stage-dark-scope liquid-glass-dark border-b-0 flex flex-col overflow-hidden'
+          }
+        >
+          {!isCompactMenu && (
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-white/25" />
+            </div>
+          )}
+          <div className={`px-4 ${isCompactMenu ? 'py-2.5' : 'pb-2.5'} flex items-center justify-between border-b border-white/12 shrink-0`}>
+            <h3 className="text-[14px] font-bold text-white truncate pr-2">
+              {title || currentTrack.title}
+            </h3>
+            <button
+              type="button"
+              onClick={closeSheet}
+              className="px-2.5 py-1 rounded-full bg-white/10 text-[11.5px] font-medium text-white/80 hover:text-white shrink-0 tap-spring-sm"
+            >
+              完成
+            </button>
+          </div>
+          <div
+            ref={rotatedSheetBodyRef}
+            {...rotatedSheetScrollHandlers}
+            style={{ touchAction: 'none' }}
+            className={`${isCompactMenu ? 'p-2' : 'p-4 space-y-2.5'} overflow-y-auto no-scrollbar flex-1`}
+          >
+            {body}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (isAddToPlaylistPopup) {
     return (

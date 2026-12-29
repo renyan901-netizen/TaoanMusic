@@ -126,12 +126,12 @@ export const LyricMatchModal: React.FC<LyricMatchModalProps> = ({
         e.stopPropagation();
         onClose();
       }}
-      className="stage-dark-scope fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-end justify-center p-3"
+      className="stage-dark-scope absolute inset-0 z-[96] bg-black/65 flex items-end justify-center p-3"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(14px + var(--safe-bottom))' }}
-        className="w-full max-w-md max-h-[78vh] rounded-[28px] bg-slate-900/95 border border-white/20 shadow-2xl p-4 flex flex-col gap-3"
+        className="w-full max-w-md max-h-[86%] rounded-[28px] bg-slate-900/95 border border-white/20 shadow-2xl p-4 flex flex-col gap-3"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2">

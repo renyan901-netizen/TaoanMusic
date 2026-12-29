@@ -106,6 +106,7 @@ interface PlayerState {
   lyricStyle: LyricStyle;
   lyricFontSize: number;
   stageZen: boolean;
+  stageLandscape: boolean;
 
   spectrum: number[]; // 16 bars, 0..100
   activeSheet: SheetType;
@@ -147,6 +148,7 @@ interface PlayerState {
   setLyricStyle: (style: LyricStyle) => void;
   adjustLyricFontSize: (delta: number) => number;
   setStageZen: (zen: boolean) => void;
+  setStageLandscape: (landscape: boolean) => void;
   setSpectrum: (bars: number[]) => void;
 
   openSheet: (type: SheetType) => void;
@@ -191,6 +193,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   lyricStyle: 'floating',
   lyricFontSize: 18,
   stageZen: false,
+  stageLandscape: false,
 
   spectrum: Array(16).fill(4),
   activeSheet: null,
@@ -374,6 +377,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((s) => ({
       isFullPlayerOpen,
       stageZen: isFullPlayerOpen ? s.stageZen : false,
+      stageLandscape: isFullPlayerOpen ? s.stageLandscape : false,
     })),
   setLyricView: (isLyricView) => set({ isLyricView }),
   setLyricStyle: (lyricStyle) => {
@@ -387,6 +391,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return next;
   },
   setStageZen: (stageZen) => set({ stageZen }),
+  setStageLandscape: (stageLandscape) => set({ stageLandscape }),
   setSpectrum: (spectrum) => set({ spectrum }),
 
   openSheet: (activeSheet) => set({ activeSheet }),

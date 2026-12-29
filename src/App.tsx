@@ -99,6 +99,8 @@ export default function App() {
 
   const {
     activeTab,
+    isFullPlayerOpen,
+    stageLandscape,
     setDockCollapsed,
     openSheet,
     closeSheet,
@@ -110,6 +112,8 @@ export default function App() {
   } = usePlayerStore(
     useShallow((s) => ({
       activeTab: s.activeTab,
+      isFullPlayerOpen: s.isFullPlayerOpen,
+      stageLandscape: s.stageLandscape,
       setDockCollapsed: s.setDockCollapsed,
       openSheet: s.openSheet,
       closeSheet: s.closeSheet,
@@ -468,8 +472,14 @@ export default function App() {
           onChange={(e) => void handleWallpaperUpload('stage', e)}
         />
 
-        {/* Floating Toast (clean, understated, optional clickable action pill) */}
-        <div className={`liquid-toast ${toastVisible ? 'show' : ''} ${toastAction ? 'has-action' : ''}`}>
+        {/* Floating Toast (high-contrast dark glass across all themes + upright rotated in landscape stage) */}
+        <div
+          className={`stage-dark-scope liquid-toast ${toastVisible ? 'show' : ''} ${toastAction ? 'has-action' : ''} ${
+            isFullPlayerOpen && stageLandscape && typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+              ? 'toast-landscape'
+              : ''
+          }`}
+        >
           <div className="px-4 py-2 rounded-full liquid-glass-pill flex items-center gap-2 text-[12px] font-medium text-white shadow-xl whitespace-nowrap max-w-full overflow-hidden">
             <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
             <span className="truncate">{toastMessage}</span>

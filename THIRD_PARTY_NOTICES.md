@@ -9,3 +9,7 @@ Cappella 头像与表情保留各资源目录下的上游声明。Living ASCII �
 ## LX Music
 
 [lyswhut/lx-music-desktop](https://github.com/lyswhut/lx-music-desktop) 的脚本规范是本项目自定义音源接口的参考。原仓库的 Apache-2.0 许可与说明见其 README 和 LICENSE。
+
+## Coda
+
+横屏播放页的双栏视觉布局参考 [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda)。Coda 项目采用 AGPL-3.0-or-later，TaoanMusic 的横屏播放界面使用本项目的 React 组件和播放器逻辑。

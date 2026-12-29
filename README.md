@@ -32,6 +32,12 @@ TaoanMusic 是一个纯净液态玻璃多源聚合音乐播放器，提供本地
 | VITE_LISTEN_TOGETHER_URL | 自托管「一起听」服务的基础 URL，需要支持 /ws/lobby 和 /ws/<房间码>。 |
 | VITE_CLOUD_SYNC_URL | 兼容账号同步协议的自托管 HTTPS 接口，用于注册、登录和同步。配置后，客户端会向此端点发送账号验证及同步数据。 |
 
+## V0.0.146
+
+- 横屏播放页采用封面、播控与逐字歌词双栏布局，支持一键切换横竖屏。
+- 歌单新增互动封面墙，支持五种布局、拖动、捏合缩放及封面展开后的快捷播放。
+- 修复歌词舞台中「浮名」的裁剪问题，调整「流光」与「心象」的视觉效果，并优化歌词效果选择和横屏菜单。
+
 ## 许可证与致谢
 
 项目代码采用 [GNU AGPL v3 或更新版本](LICENSE)（AGPL-3.0-or-later）。上游代码的版权和已有许可证声明保留。字体和其他独立授权资源见 [第三方声明](THIRD_PARTY_NOTICES.md)。
@@ -41,3 +47,4 @@ TaoanMusic 是一个纯净液态玻璃多源聚合音乐播放器，提供本地
 | [LX Music（洛雪音乐）](https://github.com/lyswhut/lx-music-desktop) | Apache-2.0，详见上游许可说明 | 参考自定义音源脚本规范 |
 | [Folia（folia-major）](https://github.com/chthollyphile/folia-major) | AGPL-3.0 | 移植部分歌词动效舞台与视觉架构 |
 | [Folia Android（folia-android）](https://github.com/Timingyyds/folia-android) | AGPL-3.0 | 参考移动端架构和舞台适配 |
+| [Coda](https://github.com/Wow-CaiCai/Coda) | AGPL-3.0-or-later | 横屏播放页的封面与歌词双栏视觉布局参考 |

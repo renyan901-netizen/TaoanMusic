@@ -7,7 +7,8 @@ import { useSourceStore } from '../../store/useSourceStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useListenTogetherStore } from '../../store/useListenTogetherStore';
 import { audioEngine } from '../../core/audioEngine';
-import { formatTime, WALLPAPER_PRESETS } from '../../core/presets';
+import { useRotatedScroll } from '../../core/useRotatedScroll';
+import { DEFAULT_TRACKS, formatTime, WALLPAPER_PRESETS } from '../../core/presets';
 import { ArtCover } from '../glass/ArtCover';
 import { SpectrumBars } from './SpectrumBars';
 import { FoliaNativeStage, resolveNativeFoliaMode } from '../../folia/FoliaNativeStage';
@@ -36,11 +37,13 @@ export const FullPlayerStage: React.FC = () => {
     lyricStyle,
     lyricFontSize,
     stageZen,
+    stageLandscape,
     setFullPlayerOpen,
     setLyricView,
     setLyricStyle,
     adjustLyricFontSize,
     setStageZen,
+    setStageLandscape,
     cyclePlayMode,
     openSheet,
     showToast,
@@ -58,11 +61,13 @@ export const FullPlayerStage: React.FC = () => {
       lyricStyle: s.lyricStyle,
       lyricFontSize: s.lyricFontSize,
       stageZen: s.stageZen,
+      stageLandscape: s.stageLandscape,
       setFullPlayerOpen: s.setFullPlayerOpen,
       setLyricView: s.setLyricView,
       setLyricStyle: s.setLyricStyle,
       adjustLyricFontSize: s.adjustLyricFontSize,
       setStageZen: s.setStageZen,
+      setStageLandscape: s.setStageLandscape,
       cyclePlayMode: s.cyclePlayMode,
       openSheet: s.openSheet,
       showToast: s.showToast,
@@ -120,7 +125,108 @@ export const FullPlayerStage: React.FC = () => {
   const [autoMatchPrompt, setAutoMatchPrompt] = useState<{ trackId: string; label: string } | null>(null);
   const [offsetPopoverOpen, setOffsetPopoverOpen] = useState(false);
   const [qualityPopoverOpen, setQualityPopoverOpen] = useState(false);
+  const [hostSize, setHostSize] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 390,
+    h: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
+  const [stageMorphing, setStageMorphing] = useState(false);
+  const stageSectionRef = useRef<HTMLElement | null>(null);
+  const morphTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const [landscapeManualScrolling, setLandscapeManualScrolling] = useState(false);
+  const landscapeLyricListRef = useRef<HTMLDivElement | null>(null);
+  const landscapeLineRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const landscapeScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stagePointerDownRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isLandscapeViewport = hostSize.w > hostSize.h && hostSize.w >= 520;
+  // Pure GPU CSS 90deg landscape when toggled on a portrait screen (ZERO Android Activity rotation = ZERO black flash!)
+  const isCssRotatedLandscape = stageLandscape && !isLandscapeViewport;
+  const isLandscapeActive = stageLandscape || isLandscapeViewport;
+  // True logical landscape stage dimensions (NEVER use CSS vh/vw inside a 90deg rotated portrait viewport!)
+  const stageW = isCssRotatedLandscape ? hostSize.h : hostSize.w;
+  const stageH = isCssRotatedLandscape ? hostSize.w : hostSize.h;
+  const landscapeCoverPx = Math.max(
+    116,
+    Math.min(268, Math.floor(stageH - 182), Math.floor(stageW * 0.25))
+  );
+  const landscapeLeftColW = Math.max(228, Math.min(308, Math.floor(stageW * 0.36)));
+  const landscapeLyricPadY = Math.max(96, Math.round(stageH * 0.36));
+  const landscapeActiveFontPx = Math.max(22, Math.min(32, Math.round(stageW * 0.031)));
+  const landscapeIdleFontPx = Math.max(18, Math.min(25, Math.round(stageW * 0.025)));
+
+  const clearMorphTimers = () => {
+    for (const id of morphTimersRef.current) clearTimeout(id);
+    morphTimersRef.current = [];
+  };
+
+  const applyImmersiveSystemBars = (hideBars: boolean) => {
+    try {
+      const bridge = (window as unknown as { __tvNativeBridge?: { setLandscape?: (v: boolean) => void } })
+        .__tvNativeBridge;
+      bridge?.setLandscape?.(hideBars);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    const updateSize = () => {
+      const el = stageSectionRef.current;
+      const w = el?.clientWidth || window.innerWidth;
+      const h = el?.clientHeight || window.innerHeight;
+      setHostSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && stageSectionRef.current) {
+      ro = new ResizeObserver(updateSize);
+      ro.observe(stageSectionRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', updateSize);
+      ro?.disconnect();
+    };
+  }, [isFullPlayerOpen]);
+
+  useEffect(() => {
+    return () => clearMorphTimers();
+  }, []);
+
+  useEffect(() => {
+    if (!isFullPlayerOpen) {
+      clearMorphTimers();
+      setStageMorphing(false);
+      applyImmersiveSystemBars(false);
+    }
+  }, [isFullPlayerOpen]);
+
+  const toggleStageLandscape = () => {
+    const next = !stageLandscape;
+    clearMorphTimers();
+    // Phase 1 (0ms -> 115ms): Softly dissolve ONLY foreground while keeping continuous colorful cover backdrop 100% alive
+    setStageMorphing(true);
+    const tSwap = setTimeout(() => {
+      // Phase 2 (115ms): Swap layout + GPU 90deg/0deg orientation cleanly while foreground is invisible (zero center-cover teleport!)
+      setStageLandscape(next);
+      if (next) {
+        applyImmersiveSystemBars(true);
+      }
+    }, 115);
+    const tBloom = setTimeout(() => {
+      // Phase 3 (180ms): After Chromium composites newly mounted cover/lyrics, smoothly bloom foreground back in
+      setStageMorphing(false);
+    }, 180);
+    morphTimersRef.current.push(tSwap, tBloom);
+    if (!next) {
+      // Restore Android system bars AFTER portrait bloom finishes so --safe-top never shifts mid-transition
+      const tBars = setTimeout(() => {
+        applyImmersiveSystemBars(false);
+      }, 360);
+      morphTimersRef.current.push(tBars);
+    }
+    showToast(next ? '已切换横屏双栏舞台' : '已恢复竖屏模式');
+  };
   const [lyricOffsetSec, setLyricOffsetSec] = useState(0);
   const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoMatchDismissRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -252,7 +358,10 @@ export const FullPlayerStage: React.FC = () => {
   }, [currentTime]);
 
   useEffect(() => {
-    if (!isFullPlayerOpen || !isLyricView || !isPlaying) return;
+    // Pause 60fps React smoothTime re-renders while Effect Picker / Lyric Matcher modal is open so modal scrolling stays locked 60fps!
+    if (!isFullPlayerOpen || (!isLyricView && !isLandscapeActive) || !isPlaying || effectPickerOpen || lyricMatchOpen) {
+      return;
+    }
     let rafId = 0;
     const tick = () => {
       setSmoothTime(audioEngine.getPreciseCurrentTime());
@@ -260,22 +369,24 @@ export const FullPlayerStage: React.FC = () => {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isFullPlayerOpen, isLyricView, isPlaying]);
+  }, [isFullPlayerOpen, isLyricView, isLandscapeActive, isPlaying, effectPickerOpen, lyricMatchOpen]);
 
-  const track = queue[currentIndex] || queue[0];
+  const track = queue[currentIndex] || queue[0] || DEFAULT_TRACKS[0];
   const liked = isLiked(track.id);
-  const lyrics: LyricLine[] = track.lyrics?.length
-    ? track.lyrics
+  const hasRealLyrics = Boolean(track.lyrics && track.lyrics.length > 0);
+  const lyrics: LyricLine[] = hasRealLyrics
+    ? track.lyrics!
     : [{ t: 0, text: '暂无同步歌词 · 正在聆听无损声场' }];
 
   const lyricContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
 
-  const liveTime = isLyricView ? smoothTime : currentTime;
+  const liveTime = isLyricView || isLandscapeActive ? smoothTime : currentTime;
+  const effectiveLiveTime = Math.max(0, liveTime + lyricOffsetSec);
 
   let activeLyricIdx = 0;
   for (let i = 0; i < lyrics.length; i++) {
-    if (liveTime >= lyrics[i].t) activeLyricIdx = i;
+    if (effectiveLiveTime >= lyrics[i].t) activeLyricIdx = i;
   }
 
   // Smooth auto-center ONLY inside lyricContainerRef, respecting user manual scroll
@@ -287,6 +398,36 @@ export const FullPlayerStage: React.FC = () => {
     const targetTop = activeEl.offsetTop - container.clientHeight * 0.42 + activeEl.clientHeight / 2;
     container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
   }, [activeLyricIdx, isFullPlayerOpen, isLyricView, lyricStyle]);
+
+  // Smooth auto-center for Coda-style Landscape right-pane lyrics (respecting manual browsing)
+  useEffect(() => {
+    if (!isFullPlayerOpen || isLyricView || !isLandscapeActive || landscapeManualScrolling) return;
+    const box = landscapeLyricListRef.current;
+    const activeEl = landscapeLineRefs.current[activeLyricIdx];
+    if (!box || !activeEl) return;
+    const targetTop = activeEl.offsetTop - box.clientHeight * 0.4 + activeEl.clientHeight * 0.5;
+    box.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+  }, [activeLyricIdx, isFullPlayerOpen, isLyricView, isLandscapeActive, landscapeManualScrolling, track.id]);
+
+  const handleLandscapeLyricScroll = () => {
+    setLandscapeManualScrolling(true);
+    if (landscapeScrollTimerRef.current) clearTimeout(landscapeScrollTimerRef.current);
+    landscapeScrollTimerRef.current = setTimeout(() => {
+      setLandscapeManualScrolling(false);
+    }, 3200);
+  };
+
+  const rotatedLyricScrollHandlers = useRotatedScroll(
+    isFullPlayerOpen && !isLyricView && isCssRotatedLandscape,
+    landscapeLyricListRef,
+    handleLandscapeLyricScroll
+  );
+
+  useEffect(() => {
+    return () => {
+      if (landscapeScrollTimerRef.current) clearTimeout(landscapeScrollTimerRef.current);
+    };
+  }, []);
 
   const handleManualLyricTouch = () => {
     userScrollingRef.current = true;
@@ -388,42 +529,380 @@ export const FullPlayerStage: React.FC = () => {
     );
   };
 
+  // Coda-style Multi-Line Word-by-Word Glowing Karaoke Renderer for Landscape Lyrics
+  const renderCodaLandscapeLine = (line: LyricLine, idx: number, isActive: boolean) => {
+    if (!isActive) {
+      return <span>{line.text}</span>;
+    }
+
+    // 1. Real word-by-word timestamps (YRC / KRC / Enhanced LRC)
+    if (line.words && line.words.length > 0) {
+      return (
+        <span className="inline">
+          {line.words.map((w, wi) => {
+            const dur = Math.max(0.08, w.d || 0.35);
+            const progress = Math.max(0, Math.min(1, (effectiveLiveTime - w.t) / dur));
+            const fillPct = Math.round(progress * 100);
+            const isSinging = progress > 0 && progress < 1;
+            const isDone = progress >= 1;
+            return (
+              <span
+                key={wi}
+                style={{
+                  display: 'inline',
+                  backgroundImage: `linear-gradient(90deg, #ffffff ${fillPct}%, rgba(255,255,255,0.36) ${Math.min(
+                    100,
+                    fillPct + 16
+                  )}%)`,
+                  WebkitBackgroundClip: 'text',
+                  backgroundClip: 'text',
+                  color: 'transparent',
+                  textShadow: isSinging || isDone ? '0 0 18px rgba(255,255,255,0.28)' : 'none',
+                }}
+              >
+                {w.text}
+              </span>
+            );
+          })}
+        </span>
+      );
+    }
+
+    // 2. Standard LRC line: per-token sweep so multi-line wrapped lyrics sweep cleanly line-1 -> line-2 like Coda
+    const nextT = lyrics[idx + 1]?.t ?? duration;
+    const lineDur = Math.max(1.4, Math.min(11, nextT - line.t));
+    const tokens = line.text.match(/[A-Za-z0-9']+\s*|\s+|./gu) || [line.text];
+    const tokenCount = Math.max(1, tokens.length);
+    const lineProgress = Math.max(0, Math.min(1, (effectiveLiveTime - line.t) / lineDur));
+    const exactCursor = lineProgress * tokenCount;
+
+    return (
+      <span className="inline">
+        {tokens.map((tok, ti) => {
+          const p = Math.max(0, Math.min(1, exactCursor - ti));
+          if (p >= 1) {
+            return (
+              <span
+                key={ti}
+                className="text-white"
+                style={{ textShadow: '0 0 18px rgba(255,255,255,0.32)' }}
+              >
+                {tok}
+              </span>
+            );
+          }
+          if (p <= 0) {
+            return (
+              <span key={ti} className="text-white/38">
+                {tok}
+              </span>
+            );
+          }
+          const fillPct = Math.round(p * 100);
+          return (
+            <span
+              key={ti}
+              style={{
+                backgroundImage: `linear-gradient(90deg, #ffffff ${fillPct}%, rgba(255,255,255,0.38) ${Math.min(
+                  100,
+                  fillPct + 22
+                )}%)`,
+                WebkitBackgroundClip: 'text',
+                backgroundClip: 'text',
+                color: 'transparent',
+                textShadow: '0 0 16px rgba(255,255,255,0.35)',
+              }}
+            >
+              {tok}
+            </span>
+          );
+        })}
+      </span>
+    );
+  };
+
+  // Shared Lyric Time Offset Floating Popover (used in Portrait Lyric Stage & Landscape Header)
+  const renderOffsetPopover = (alignClass = 'right-0 top-12') => (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className={`absolute ${alignClass} w-56 p-3.5 rounded-[22px] bg-slate-900/92 backdrop-blur-2xl border border-white/25 shadow-2xl text-center space-y-2.5 z-50`}
+    >
+      <div className="text-[12.5px] font-bold text-white">歌词偏移</div>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            const next = Number((lyricOffsetSec - 0.1).toFixed(1));
+            setLyricOffsetSec(next);
+            if (track?.id) void saveCustomLyricOffset(track.id, next);
+          }}
+          className="px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-[12px] font-semibold text-sky-200 tap-spring-sm"
+        >
+          -0.1s
+        </button>
+        <span className="text-[14px] font-mono font-bold text-white">
+          {lyricOffsetSec > 0 ? `+${lyricOffsetSec.toFixed(1)}s` : `${lyricOffsetSec.toFixed(1)}s`}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const next = Number((lyricOffsetSec + 0.1).toFixed(1));
+            setLyricOffsetSec(next);
+            if (track?.id) void saveCustomLyricOffset(track.id, next);
+          }}
+          className="px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-[12px] font-semibold text-sky-200 tap-spring-sm"
+        >
+          +0.1s
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setLyricOffsetSec(0);
+          if (track?.id) void saveCustomLyricOffset(track.id, 0);
+        }}
+        className="text-[11.5px] text-white/65 hover:text-white transition"
+      >
+        {lyricOffsetSec === 0 ? '未调整' : '点击复位'}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOffsetPopoverOpen(false);
+          setLyricMatchOpen(true);
+        }}
+        className="w-full py-1.5 rounded-full bg-sky-500/25 border border-sky-400/45 text-[11.5px] font-semibold text-sky-100 tap-spring-sm"
+      >
+        在线匹配歌词 / 片段对齐
+      </button>
+      <div className="pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
+        <span className="text-[11.5px] font-medium text-white/85">底部副字幕</span>
+        <button
+          type="button"
+          onClick={() => {
+            toggleStageSubtitle();
+            showToast(stageSubtitleEnabled ? '已隐藏舞台底部字幕' : '已开启舞台底部字幕');
+          }}
+          className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold border transition tap-spring-sm ${
+            stageSubtitleEnabled
+              ? 'bg-emerald-500/22 border-emerald-400/45 text-emerald-200'
+              : 'bg-white/10 border-white/20 text-white/60'
+          }`}
+        >
+          {stageSubtitleEnabled ? '开启' : '关闭'}
+        </button>
+      </div>
+    </div>
+  );
+
+  // Shared Quality Switcher Popover (used in Portrait & Landscape)
+  const renderQualityPopover = (positionClass = 'left-0 bottom-7') => (
+    <>
+      <div
+        onClick={(e) => {
+          e.stopPropagation();
+          setQualityPopoverOpen(false);
+        }}
+        className="fixed inset-0 z-30"
+      />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute ${positionClass} z-50 w-[196px] p-2 rounded-[20px] bg-slate-900/95 backdrop-blur-xl border border-white/20 shadow-2xl space-y-1`}
+      >
+        <div className="px-2 py-1 text-[10px] font-semibold text-white/55 flex items-center justify-between">
+          <span>切换播放音质</span>
+          <span className="text-[9px] text-emerald-300/80">自动配源</span>
+        </div>
+        {Capacitor.getPlatform() === 'ios' && (
+          <div className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[9.5px] text-amber-200/95 leading-snug">
+            提示：iOS 切换无损可能导致歌词与唱词进度不一致
+          </div>
+        )}
+        {(
+          [
+            { id: 'Hi-Res', label: 'Hi-Res 母带', desc: '超清无损' },
+            { id: 'FLAC', label: 'FLAC 无损', desc: '原盘无损' },
+            { id: '320k', label: '320k 高品', desc: '极速稳定' },
+            { id: '128k', label: '128k 标准', desc: '省流流畅' },
+          ] as const
+        ).map((opt) => {
+          const active = (track.quality || preferredQuality) === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setQualityPopoverOpen(false);
+                void audioEngine.switchQuality(opt.id);
+              }}
+              className={`w-full px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between transition tap-spring-sm ${
+                active
+                  ? 'bg-amber-400/22 border border-amber-300/45 text-amber-100'
+                  : 'bg-white/5 border border-transparent text-white/85 hover:bg-white/10'
+              }`}
+            >
+              <span className="text-[11.5px] font-semibold">{opt.label}</span>
+              <span className="text-[9.5px] text-white/55">{active ? '✓ 当前' : opt.desc}</span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+
   const activeNativeMode = resolveNativeFoliaMode(lyricStyle);
   const activeStyleMeta = FOLIA_STYLE_LIST.find((x) => x.id === activeNativeMode) || FOLIA_STYLE_LIST[4];
+  const isCodaLandscapeSplit = !isLyricView && isLandscapeActive;
+  const isLandscapeLyricStage = isLyricView && isLandscapeActive;
 
   return (
     <section
-      onPointerDown={(e) => {
-        stagePointerDownRef.current = { x: e.clientX, y: e.clientY };
-      }}
-      onClick={(e) => {
-        if (!isLyricView) return;
-        const down = stagePointerDownRef.current;
-        stagePointerDownRef.current = null;
-        // Ignore drag gestures (e.g. rotating / zooming the 3D Machi model) so chrome doesn't flicker
-        if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) {
-          return;
-        }
-        if (offsetPopoverOpen) {
-          setOffsetPopoverOpen(false);
-          scheduleAutoHide();
-          return;
-        }
-        if (stageZen) {
-          setStageZen(false);
-          scheduleAutoHide();
-        } else {
-          setStageZen(true);
-        }
-      }}
-      style={{
-        paddingTop: 'calc(18px + var(--safe-top))',
-        paddingBottom: 'calc(24px + var(--safe-bottom))',
-      }}
-      className={`full-player stage-dark-scope flex flex-col justify-between px-6 ${
-        isFullPlayerOpen ? 'open' : ''
-      } ${stageZen ? 'stage-zen-mode' : ''}`}
+      ref={stageSectionRef}
+      className={`full-player stage-dark-scope overflow-hidden ${isFullPlayerOpen ? 'open' : ''} ${
+        stageZen ? 'stage-zen-mode' : ''
+      }`}
     >
+      {/* Continuous Unrotated Ambient Backdrop Mounted Directly on <section>
+          (NEVER unmounts, NEVER rotates corners, NEVER flashes black/white during Portrait <-> Landscape switch!) */}
+      <div className={`absolute inset-0 z-0 overflow-hidden pointer-events-none transition-opacity duration-300 ${isLyricView ? 'opacity-25' : 'opacity-100'}`}>
+        {/* Standard Aurora + Stage Wallpaper Layer (stays mounted continuously) */}
+        <div
+          className="absolute -top-32 -left-32 w-[460px] h-[460px] rounded-full opacity-55 pointer-events-none"
+          style={{ background: 'radial-gradient(circle, var(--orb-1) 0%, transparent 68%)' }}
+        />
+        <div
+          className="absolute bottom-0 -right-32 w-[460px] h-[460px] rounded-full opacity-45 pointer-events-none"
+          style={{ background: 'radial-gradient(circle, var(--orb-2) 0%, transparent 68%)' }}
+        />
+        <div
+          className={`wallpaper-layer stage-wp-layer ${stageWp.active ? 'active' : ''}`}
+          style={{
+            ...(stageWp.bgCss ? { background: stageWp.bgCss } : {}),
+            ...(stageWp.breathe ? { transform: 'scale(1.12) translateZ(0)' } : {}),
+            ...(isCodaLandscapeSplit && stageWp.breathe
+              ? { filter: 'blur(46px) saturate(1.85) brightness(0.78)' }
+              : isLyricView && stageWp.breathe
+              ? { filter: 'blur(26px) saturate(1.75)' }
+              : {}),
+          }}
+        >
+          {stageWp.node}
+        </div>
+        <div className={`wallpaper-dim stage-wp-dim ${stageWp.active ? 'active' : ''}`} />
+
+        {/* Coda Fluid Cover Glow Layer (crossfades smoothly via opacity — NEVER unmounts/remounts!) */}
+        <div
+          className={`absolute inset-0 transition-opacity duration-300 ${
+            isCodaLandscapeSplit && !stageWp.active ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <div
+            className="absolute -inset-12 stage-cover-breathe"
+            style={{ filter: 'blur(48px) saturate(1.85) brightness(0.76)' }}
+          >
+            <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} smoothTransition />
+          </div>
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse at 32% 48%, rgba(0,0,0,0.12) 0%, rgba(5,7,14,0.46) 62%, rgba(4,6,12,0.72) 100%)',
+            }}
+          />
+        </div>
+
+        {/* Per-Style Immersive Atmospheric Layer (active in Lyric Stage) */}
+        {isLyricView && lyricStyle === 'prism' && <div className="folia-prism-beam" />}
+        {isLyricView && lyricStyle === 'machi' && <div className="folia-machi-grid" />}
+        {isLyricView && lyricStyle === 'hanabi' && (
+          <>
+            <div className="folia-hanabi-spark w-20 h-20 bg-amber-300/60 left-[18%] bottom-[22%]" style={{ animationDelay: '0s' }} />
+            <div className="folia-hanabi-spark w-16 h-16 bg-rose-400/60 right-[20%] bottom-[30%]" style={{ animationDelay: '1.3s' }} />
+            <div className="folia-hanabi-spark w-24 h-24 bg-fuchsia-400/45 left-[48%] bottom-[16%]" style={{ animationDelay: '2.4s' }} />
+          </>
+        )}
+        {isLyricView && lyricStyle === 'nebbia' && (
+          <>
+            <div className="folia-rain-streak left-[16%]" style={{ animationDelay: '0s' }} />
+            <div className="folia-rain-streak left-[38%]" style={{ animationDelay: '0.7s' }} />
+            <div className="folia-rain-streak left-[62%]" style={{ animationDelay: '1.4s' }} />
+            <div className="folia-rain-streak left-[84%]" style={{ animationDelay: '0.4s' }} />
+          </>
+        )}
+        {isLyricView && lyricStyle === 'fume' && (
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_15%,rgba(2,4,10,0.72)_100%)]" />
+        )}
+      </div>
+
+      {/* Pure GPU-Rotated Foreground Stage Canvas (2-phase silky dissolve -> settle -> bloom, zero center-cover flicker!) */}
+      <div
+        onPointerDown={(e) => {
+          stagePointerDownRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onClick={(e) => {
+          if (offsetPopoverOpen) {
+            setOffsetPopoverOpen(false);
+            if (isLyricView) scheduleAutoHide();
+            return;
+          }
+          if (!isLyricView) return;
+          const down = stagePointerDownRef.current;
+          stagePointerDownRef.current = null;
+          // Ignore drag gestures (e.g. rotating / zooming the 3D Machi model) so chrome doesn't flicker
+          if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) {
+            return;
+          }
+          if (stageZen) {
+            setStageZen(false);
+            scheduleAutoHide();
+          } else {
+            setStageZen(true);
+          }
+        }}
+        style={{
+          position: 'absolute',
+          zIndex: 10,
+          left: '50%',
+          top: '50%',
+          width: isCssRotatedLandscape ? `${hostSize.h}px` : '100%',
+          height: isCssRotatedLandscape ? `${hostSize.w}px` : '100%',
+          opacity: stageMorphing ? 0 : 1,
+          transform: isCssRotatedLandscape
+            ? `translate(-50%, -50%) rotate(90deg) scale(${stageMorphing ? 0.975 : 1})`
+            : `translate(-50%, -50%) rotate(0deg) scale(${stageMorphing ? 0.975 : 1})`,
+          transition: stageMorphing
+            ? 'opacity 110ms ease-out, transform 110ms ease-out'
+            : 'opacity 210ms cubic-bezier(0.22, 1, 0.36, 1), transform 210ms cubic-bezier(0.22, 1, 0.36, 1)',
+          willChange: 'transform, opacity',
+          ...(isCodaLandscapeSplit
+            ? {
+                paddingTop: '10px',
+                paddingBottom: '10px',
+                paddingLeft: isCssRotatedLandscape
+                  ? 'calc(18px + var(--safe-top))'
+                  : 'max(22px, env(safe-area-inset-left))',
+                paddingRight: isCssRotatedLandscape
+                  ? 'calc(18px + var(--safe-bottom))'
+                  : 'max(22px, env(safe-area-inset-right))',
+              }
+            : isLandscapeLyricStage
+            ? {
+                paddingTop: '10px',
+                paddingBottom: '10px',
+                paddingLeft: isCssRotatedLandscape
+                  ? 'calc(16px + var(--safe-top))'
+                  : 'max(20px, env(safe-area-inset-left))',
+                paddingRight: isCssRotatedLandscape
+                  ? 'calc(16px + var(--safe-bottom))'
+                  : 'max(20px, env(safe-area-inset-right))',
+              }
+            : {
+                paddingTop: 'calc(18px + var(--safe-top))',
+                paddingBottom: 'calc(24px + var(--safe-bottom))',
+              }),
+        }}
+        className={`flex flex-col justify-between overflow-hidden ${isLandscapeActive ? '' : 'px-6'}`}
+      >
       {/* Full-Screen Edge-to-Edge Native Folia Lyric Stage Layer (100% viewport when in Lyric View) */}
       {isLyricView && isFullPlayerOpen && (
         <div className="absolute inset-0 z-0 overflow-hidden">
@@ -454,628 +933,1015 @@ export const FullPlayerStage: React.FC = () => {
         </div>
       )}
 
-      {/* Stage Aurora + Saturated Fluid Cover Wallpaper (GPU-safe: zero nested backdrop-filter or huge blur-[95px] passes) */}
-      <div className={`absolute inset-0 -z-10 overflow-hidden pointer-events-none ${isLyricView ? 'opacity-25' : ''}`}>
-        <div
-          className="absolute -top-32 -left-32 w-[460px] h-[460px] rounded-full opacity-55 pointer-events-none"
-          style={{ background: 'radial-gradient(circle, var(--orb-1) 0%, transparent 68%)' }}
-        />
-        <div
-          className="absolute bottom-0 -right-32 w-[460px] h-[460px] rounded-full opacity-45 pointer-events-none"
-          style={{ background: 'radial-gradient(circle, var(--orb-2) 0%, transparent 68%)' }}
-        />
-        <div
-          className={`wallpaper-layer stage-wp-layer ${stageWp.active ? 'active' : ''}`}
-          style={{
-            ...(stageWp.bgCss ? { background: stageWp.bgCss } : {}),
-            ...(stageWp.breathe ? { transform: 'scale(1.12) translateZ(0)' } : {}),
-            ...(isLyricView && stageWp.breathe ? { filter: 'blur(26px) saturate(1.75)' } : {}),
-          }}
-        >
-          {stageWp.node}
-        </div>
-        <div className={`wallpaper-dim stage-wp-dim ${stageWp.active ? 'active' : ''}`} />
-
-        {/* Per-Style Immersive Atmospheric Layer (active in Lyric Stage) */}
-        {isLyricView && lyricStyle === 'prism' && <div className="folia-prism-beam" />}
-        {isLyricView && lyricStyle === 'machi' && <div className="folia-machi-grid" />}
-        {isLyricView && lyricStyle === 'hanabi' && (
-          <>
-            <div className="folia-hanabi-spark w-20 h-20 bg-amber-300/60 left-[18%] bottom-[22%]" style={{ animationDelay: '0s' }} />
-            <div className="folia-hanabi-spark w-16 h-16 bg-rose-400/60 right-[20%] bottom-[30%]" style={{ animationDelay: '1.3s' }} />
-            <div className="folia-hanabi-spark w-24 h-24 bg-fuchsia-400/45 left-[48%] bottom-[16%]" style={{ animationDelay: '2.4s' }} />
-          </>
-        )}
-        {isLyricView && lyricStyle === 'nebbia' && (
-          <>
-            <div className="folia-rain-streak left-[16%]" style={{ animationDelay: '0s' }} />
-            <div className="folia-rain-streak left-[38%]" style={{ animationDelay: '0.7s' }} />
-            <div className="folia-rain-streak left-[62%]" style={{ animationDelay: '1.4s' }} />
-            <div className="folia-rain-streak left-[84%]" style={{ animationDelay: '0.4s' }} />
-          </>
-        )}
-        {isLyricView && lyricStyle === 'fume' && (
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_15%,rgba(2,4,10,0.72)_100%)]" />
-        )}
-      </div>
-
-      {/* Top Stage Header (auto-hides in Lyric Stage after 4.5s; tap screen to reveal) */}
-      <div
-        onClick={(e) => {
-          e.stopPropagation();
-          scheduleAutoHide();
-        }}
-        className="stage-chrome relative z-20 flex items-center justify-between"
-      >
-        <button
-          onClick={() => setFullPlayerOpen(false)}
-          className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm"
-          aria-label="收起播放页"
-        >
-          <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-          </svg>
-        </button>
-
-        <div className="p-1 rounded-full liquid-glass flex items-center gap-0.5 text-[11px]">
+      {/* =====================================================================
+          MODE 1: CODA-INSPIRED FULL-BLEED LANDSCAPE SPLIT-SCREEN STAGE
+          (Coda visual composition × 100% of TaoanMusic controls & features)
+         ===================================================================== */}
+      {isCodaLandscapeSplit ? (
+        <div className="relative z-20 w-full h-full flex flex-col min-h-0">
+          {/* Coda Top-Center Minimal Collapse Pill */}
           <button
-            onClick={() => setLyricView(false)}
-            className={`px-3 py-1 rounded-full transition ${
-              !isLyricView ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
-            }`}
+            type="button"
+            onClick={() => setFullPlayerOpen(false)}
+            aria-label="收起播放页"
+            title="收起播放页"
+            className="absolute top-0.5 left-1/2 -translate-x-1/2 z-30 px-6 py-1.5 flex items-center justify-center group"
           >
-            封面
+            <span className="w-11 h-1 rounded-full bg-white/35 group-hover:bg-white/65 transition" />
           </button>
-          <button
-            onClick={() => setLyricView(true)}
-            className={`px-3 py-1 rounded-full transition ${
-              isLyricView ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
-            }`}
-          >
-            歌词舞台
-          </button>
-        </div>
 
-        <div className="flex items-center gap-1.5 relative">
-          {isLyricView && (
+          {/* Top-Right Unobtrusive Floating Utility Capsule (Listen Together · Folia Stage · Offset · Portrait) */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute top-0.5 right-0 z-30 flex items-center gap-1.5"
+          >
             <button
               type="button"
-              onClick={() => setOffsetPopoverOpen((v) => !v)}
-              className={`w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm ${
-                lyricOffsetSec !== 0 ? 'ring-1 ring-sky-300/70 text-sky-200' : 'text-white'
+              onClick={() => openSheet('listenTogether')}
+              className={`h-8 rounded-full backdrop-blur-xl border flex items-center gap-1.5 transition tap-spring-sm ${
+                ltConnected
+                  ? 'px-2.5 bg-emerald-500/20 border-emerald-400/45 text-emerald-100'
+                  : 'px-2.5 bg-black/25 border-white/15 text-white/70 hover:text-white hover:bg-black/40'
               }`}
-              aria-label="歌词偏移"
-              title="歌词时间偏移"
+              title="一起听"
             >
-              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="9" />
-                <path strokeLinecap="round" d="M12 7v5l3 2" />
-              </svg>
-            </button>
-          )}
-          <button
-            onClick={() => openSheet('more')}
-            className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm"
-            aria-label="更多"
-          >
-            <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="5" cy="12" r="1.8" />
-              <circle cx="12" cy="12" r="1.8" />
-              <circle cx="19" cy="12" r="1.8" />
-            </svg>
-          </button>
-
-          {/* Lyric Time Offset Floating Popover */}
-          {isLyricView && offsetPopoverOpen && (
-            <div className="absolute right-0 top-12 w-56 p-3.5 rounded-[22px] bg-slate-900/90 backdrop-blur-2xl border border-white/25 shadow-2xl text-center space-y-2.5 z-40">
-              <div className="text-[12.5px] font-bold text-white">歌词偏移</div>
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = Number((lyricOffsetSec - 0.1).toFixed(1));
-                    setLyricOffsetSec(next);
-                    if (track?.id) void saveCustomLyricOffset(track.id, next);
-                  }}
-                  className="px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-[12px] font-semibold text-sky-200 tap-spring-sm"
-                >
-                  -0.1s
-                </button>
-                <span className="text-[14px] font-mono font-bold text-white">
-                  {lyricOffsetSec > 0 ? `+${lyricOffsetSec.toFixed(1)}s` : `${lyricOffsetSec.toFixed(1)}s`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = Number((lyricOffsetSec + 0.1).toFixed(1));
-                    setLyricOffsetSec(next);
-                    if (track?.id) void saveCustomLyricOffset(track.id, next);
-                  }}
-                  className="px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-[12px] font-semibold text-sky-200 tap-spring-sm"
-                >
-                  +0.1s
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setLyricOffsetSec(0);
-                  if (track?.id) void saveCustomLyricOffset(track.id, 0);
-                }}
-                className="text-[11.5px] text-white/65 hover:text-white transition"
-              >
-                {lyricOffsetSec === 0 ? '未调整' : '点击复位'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOffsetPopoverOpen(false);
-                  setLyricMatchOpen(true);
-                }}
-                className="w-full py-1.5 rounded-full bg-sky-500/25 border border-sky-400/45 text-[11.5px] font-semibold text-sky-100 tap-spring-sm"
-              >
-                在线匹配歌词 / 片段对齐
-              </button>
-              <div className="pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-medium text-white/85">底部副字幕</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    toggleStageSubtitle();
-                    showToast(stageSubtitleEnabled ? '已隐藏舞台底部字幕' : '已开启舞台底部字幕');
-                  }}
-                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold border transition tap-spring-sm ${
-                    stageSubtitleEnabled
-                      ? 'bg-emerald-500/22 border-emerald-400/45 text-emerald-200'
-                      : 'bg-white/10 border-white/20 text-white/60'
-                  }`}
-                >
-                  {stageSubtitleEnabled ? '开启' : '关闭'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Listen Together Live Banner — ALWAYS stays visible in Lyric Stage even when top/bottom chrome auto-hides! */}
-      {ltConnected ? (
-        <div className="relative z-20 flex justify-center mt-2">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              openSheet('listenTogether');
-            }}
-            className="px-3 py-1.5 rounded-full liquid-glass border border-emerald-400/35 flex items-center gap-2 max-w-[92%] tap-spring-sm"
-          >
-            <div className="flex -space-x-1.5 shrink-0">
-              {ltMembers.slice(0, 2).map((m) => (
-                <span
-                  key={m.clientId}
-                  className="w-5 h-5 rounded-full border border-white/40 bg-gradient-to-br from-indigo-400 to-fuchsia-400 flex items-center justify-center text-[9px] font-bold text-white overflow-hidden"
-                >
-                  {m.avatar ? <img src={m.avatar} alt={m.name} className="w-full h-full object-cover" /> : m.name.slice(0, 1)}
-                </span>
-              ))}
-            </div>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="text-[11px] font-medium text-white/95 truncate">
-              {ltMembers.length >= 2
-                ? ltMembers.length === 2
-                  ? `${ltMembers[0].name} 和 ${ltMembers[1].name} 正在一起听歌`
-                  : `${ltMembers[0].name}、${ltMembers[1].name} 等 ${ltMembers.length} 人正在一起听歌`
-                : `${ltMembers[0]?.name || '你'} 正在房间 ${ltRoomCode} 等待好友一起听`}
-            </span>
-            <svg className="w-3 h-3 text-white/60 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
-      ) : !isLyricView ? (
-        <div className="stage-chrome flex justify-center mt-2">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              openSheet('listenTogether');
-            }}
-            className="px-3.5 py-1.5 rounded-full liquid-glass border border-white/25 flex items-center gap-1.5 tap-spring-sm"
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-            <span className="text-[11px] font-medium text-white/90">一起听 · 邀请好友同步听歌</span>
-            <svg className="w-3 h-3 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
-      ) : null}
-
-      {/* Center Stage Area — pointer-events-none in Lyric View so 3D Machi OrbitControls receives drag & pinch-zoom! */}
-      <div
-        className={`relative flex-1 flex flex-col justify-center my-2 overflow-hidden ${
-          isLyricView ? 'pointer-events-none' : ''
-        }`}
-      >
-        {/* View A: Cover / Vinyl + Isolated SpectrumBars + 2-Line Lyric Preview */}
-        <div
-          className={`flex flex-col items-center justify-center transition-all duration-500 ${
-            isLyricView ? 'opacity-0 scale-90 pointer-events-none' : ''
-          }`}
-          style={{ transitionTimingFunction: 'var(--spring-smooth)' }}
-        >
-          <div onClick={() => setLyricView(true)} className="relative cursor-pointer group">
-            <div
-              className="absolute -inset-7 rounded-full opacity-45 pointer-events-none"
-              style={{ background: 'radial-gradient(circle, var(--orb-1) 0%, transparent 68%)' }}
-            />
-            <div
-              className={`relative w-[244px] h-[244px] overflow-hidden shadow-[0_28px_60px_-15px_rgba(0,0,0,0.82)] transition-all duration-500 ${
-                vinylMode
-                  ? `rounded-full border-[6px] border-white/25 vinyl-spinning ${isPlaying ? '' : 'vinyl-paused'}`
-                  : 'rounded-[34px] border border-white/30'
-              }`}
-            >
-              <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} smoothTransition />
-            </div>
-          </div>
-
-          <SpectrumBars />
-
-          <div onClick={() => setLyricView(true)} className="mt-3 text-center px-3 cursor-pointer tap-spring">
-            <div className="text-[14.5px] font-semibold text-white/95 tracking-wide line-clamp-1">{currentLine}</div>
-            <div className="text-[12px] text-white/45 mt-1 truncate">{nextLine}</div>
-          </div>
-        </div>
-
-        {/* View B: Spacer in Lyric View (full-screen Native Folia Stage renders at z-0 behind chrome) */}
-      </div>
-
-      {/* Bottom Controls: Full Panel in Cover View vs Sleek Auto-Hiding Bar + Single Effect Pill in Lyric Stage */}
-      {isLyricView ? (
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
-            scheduleAutoHide();
-          }}
-          className="stage-chrome relative z-20 space-y-3 pt-1"
-        >
-          {/* Collapsed Floating Effect Selector Pill + Quick Bottom Subtitle Toggle */}
-          <div className="flex items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => setEffectPickerOpen(true)}
-              className="pl-1.5 pr-3.5 py-1.5 rounded-full bg-white/18 backdrop-blur-xl border border-white/30 shadow-[0_8px_24px_rgba(0,0,0,0.38)] flex items-center gap-2 tap-spring-sm"
-            >
-              <span className="w-6 h-6 rounded-lg overflow-hidden border border-white/30 shrink-0 pointer-events-none">
-                <MiniPreviewCard id={activeNativeMode as typeof lyricStyle} />
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  ltConnected ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-400/80'
+                }`}
+              />
+              <span className="text-[11px] font-medium whitespace-nowrap">
+                {ltConnected ? `一起听 · ${ltMembers.length}人` : '一起听'}
               </span>
-              <span className="text-[12.5px] font-bold text-white tracking-wide">{activeStyleMeta.label}</span>
-              <svg className="w-3.5 h-3.5 text-white/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
-              </svg>
             </button>
+
             <button
               type="button"
-              onClick={() => {
-                toggleStageSubtitle();
-                showToast(stageSubtitleEnabled ? '已隐藏舞台底部字幕' : '已开启舞台底部字幕');
-              }}
-              className={`px-3 py-2 rounded-full backdrop-blur-xl border text-[11px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.32)] tap-spring-sm ${
-                stageSubtitleEnabled
-                  ? 'bg-white/18 border-white/30 text-white'
-                  : 'bg-black/35 border-white/20 text-white/60'
-              }`}
+              onClick={() => setLyricView(true)}
+              className="h-8 px-3 rounded-full bg-white/14 hover:bg-white/22 backdrop-blur-xl border border-white/20 text-[11px] font-semibold text-white/95 flex items-center gap-1.5 transition tap-spring-sm"
+              title="进入全屏动效歌词舞台"
             >
-              字幕 {stageSubtitleEnabled ? '开' : '关'}
+              <svg className="w-3.5 h-3.5 text-sky-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.9 4.8L19 9.5l-4.2 3.1 1.4 5-4.2-2.9-4.2 2.9 1.4-5L5 9.5l5.1-1.7L12 3z" />
+              </svg>
+              <span>歌词舞台</span>
             </button>
-            {(track.platform === 'BL' || !track.lyrics?.length) && (
+
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => setLyricMatchOpen(true)}
-                className="px-3 py-2 rounded-full backdrop-blur-xl bg-sky-500/25 border border-sky-300/45 text-[11px] font-semibold text-sky-100 shadow-[0_8px_24px_rgba(0,0,0,0.32)] tap-spring-sm"
+                onClick={() => setOffsetPopoverOpen((v) => !v)}
+                className={`w-8 h-8 rounded-full backdrop-blur-xl border flex items-center justify-center transition tap-spring-sm ${
+                  lyricOffsetSec !== 0 || offsetPopoverOpen
+                    ? 'bg-sky-500/25 border-sky-300/55 text-sky-200'
+                    : 'bg-black/25 border-white/15 text-white/75 hover:text-white hover:bg-black/40'
+                }`}
+                aria-label="歌词偏移与匹配"
+                title="歌词偏移 / 在线匹配"
               >
-                匹配歌词
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="12" cy="12" r="9" />
+                  <path strokeLinecap="round" d="M12 7v5l3 2" />
+                </svg>
               </button>
-            )}
+              {offsetPopoverOpen && renderOffsetPopover('right-0 top-10')}
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleStageLandscape}
+              className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/40 backdrop-blur-xl border border-white/18 text-white/85 flex items-center justify-center transition tap-spring-sm"
+              aria-label="切换竖屏"
+              title="切换竖屏"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="6" y="3" width="12" height="18" rx="2.5" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 17h.01" />
+              </svg>
+            </button>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1 flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl overflow-hidden border border-white/25 shrink-0">
-                <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[13px] font-bold text-white truncate leading-tight">{track.title}</div>
-                <div className="text-[10.5px] text-white/60 truncate flex items-center gap-1.5">
-                  <span className="truncate">{track.artist}</span>
-                  <span className="text-[9px] text-emerald-300/90 shrink-0">
-                    {isResolving
-                      ? track.platform === 'BL'
-                        ? '· 加载B站音频...'
-                        : '· 切源中...'
-                      : `· ${track.platform === 'BL' ? 'B站纯音频' : track.resolvedBy || channelInfo.shortName}`}
-                  </span>
+
+          {/* Two-Column Full-Height Coda Split Composition (100% driven by logical stageW/stageH — zero vh/vw mismatch!) */}
+          <div className="flex-1 min-h-0 flex items-center gap-5 pt-2">
+            {/* LEFT COLUMN: Hero Cover + Coda Metadata & 3-Icon Row + Sleek Progress + Compact Transport */}
+            <div
+              style={{ width: `${landscapeLeftColW}px` }}
+              className="h-full flex items-center justify-center shrink-0"
+            >
+              <div className="w-full flex flex-col items-center">
+                {/* 1. Hero Album Cover / Spinning Vinyl */}
+                <div
+                  onClick={() => setLyricView(true)}
+                  className="relative cursor-pointer group shrink-0"
+                  title="点击进入全屏动效舞台"
+                >
+                  <div
+                    className="absolute -inset-5 rounded-full opacity-35 pointer-events-none"
+                    style={{ background: 'radial-gradient(circle, var(--orb-1) 0%, transparent 68%)' }}
+                  />
+                  <div
+                    style={{
+                      width: `${landscapeCoverPx}px`,
+                      height: `${landscapeCoverPx}px`,
+                    }}
+                    className={`relative overflow-hidden shadow-[0_20px_48px_-12px_rgba(0,0,0,0.72)] transition-all duration-500 ${
+                      vinylMode
+                        ? `rounded-full border-[5px] border-white/20 vinyl-spinning ${isPlaying ? '' : 'vinyl-paused'}`
+                        : 'rounded-[16px] ring-1 ring-white/15'
+                    }`}
+                  >
+                    <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} smoothTransition />
+                  </div>
+                </div>
+
+                {/* 2. Coda Metadata + Signature 3-Icon Cluster (Queue · Like · More) */}
+                <div className="w-full flex items-center justify-between gap-2 mt-2.5">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-[15.5px] font-bold text-white truncate tracking-tight leading-tight">
+                      {track.title}
+                    </h2>
+                    <div className="text-[12px] text-white/60 truncate mt-0.5">
+                      {track.artist}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openSheet('queue')}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition tap-spring-sm"
+                      aria-label="播放队列"
+                      title="播放队列"
+                    >
+                      <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path strokeLinecap="round" d="M4 6h12M4 12h12M4 18h8" />
+                        <path strokeLinecap="round" d="M18 14v6M15 17h6" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nowLiked = toggleLike(track.id, track);
+                        showToast(nowLiked ? '已收藏至融合红心库' : '已取消收藏');
+                      }}
+                      className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition tap-spring-sm"
+                      aria-label="喜欢"
+                      title="喜欢"
+                    >
+                      <svg
+                        className={`w-[19px] h-[19px] transition ${
+                          liked ? 'text-[#ff3b5c] fill-[#ff3b5c] scale-105' : 'text-white/80'
+                        }`}
+                        viewBox="0 0 24 24"
+                        fill={liked ? 'currentColor' : 'none'}
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSheet('more')}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition tap-spring-sm"
+                      aria-label="更多"
+                      title="更多操作（海报/定时/下载）"
+                    >
+                      <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="currentColor">
+                        <circle cx="5" cy="12" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="19" cy="12" r="1.8" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Coda Ultra-Clean Thin Progress Bar + Centered Quality & Source Micro-Pills */}
+                <div className="w-full mt-2.5">
+                  <div className="relative h-4 flex items-center group">
+                    <div className="w-full h-[3.5px] rounded-full bg-white/20 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-white/90 transition-[width] duration-150"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="0.2"
+                      value={pct}
+                      onChange={(e) => audioEngine.seekPercent(Number(e.target.value))}
+                      aria-label="播放进度"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-1 mt-0.5">
+                    <span className="text-[10px] font-mono text-white/50 tabular-nums">
+                      {formatTime(currentTime)}
+                    </span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQualityPopoverOpen((v) => !v);
+                          }}
+                          className="px-1.5 py-[2px] rounded-md bg-white/10 hover:bg-white/18 border border-white/15 text-[9px] font-semibold text-white/85 flex items-center gap-0.5 tap-spring-sm"
+                        >
+                          <span>{track.quality || preferredQuality}</span>
+                        </button>
+                        {qualityPopoverOpen && renderQualityPopover('left-1/2 -translate-x-1/2 bottom-6')}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openSheet('quickSource')}
+                        className="px-1.5 py-[2px] rounded-md bg-white/10 hover:bg-white/18 border border-white/15 text-[9px] font-medium text-emerald-200/95 flex items-center gap-1 max-w-[92px] tap-spring-sm"
+                      >
+                        {isResolving && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {isResolving
+                            ? '解析中'
+                            : track.platform === 'BL'
+                            ? 'B站纯音频'
+                            : track.resolvedBy || channelInfo.shortName}
+                        </span>
+                      </button>
+                    </div>
+                    <span className="text-[10px] font-mono text-white/50 tabular-nums">
+                      -{formatTime(Math.max(0, duration - currentTime))}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 4. Clean Compact Coda-Style Transport Row */}
+                <div className="w-full flex items-center justify-between px-0.5 mt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = cyclePlayMode();
+                      showToast(`播放模式：${['列表循环', '单曲循环', '心动随机'][next]}`);
+                    }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white/65 hover:text-white transition tap-spring-sm relative"
+                    title="切换播放模式"
+                  >
+                    <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 2l4 4-4 4" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 11v-1a4 4 0 014-4h14M7 22l-4-4 4-4" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M21 13v1a4 4 0 01-4 4H3" />
+                    </svg>
+                    {playMode === 1 && <span className="absolute text-[7.5px] font-bold text-sky-300 bottom-1">1</span>}
+                    {playMode === 2 && <span className="absolute w-1.5 h-1.5 rounded-full bg-rose-400 top-1.5 right-1.5" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => audioEngine.prev()}
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-white/90 hover:text-white transition tap-spring-sm"
+                    aria-label="上一首"
+                  >
+                    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => audioEngine.togglePlay()}
+                    className="w-11 h-11 rounded-full flex items-center justify-center text-white hover:bg-white/10 transition tap-spring"
+                    aria-label="播放/暂停"
+                  >
+                    {isPlaying ? (
+                      <svg className="w-8 h-8 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="4.5" width="4.2" height="15" rx="1.2" />
+                        <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" />
+                      </svg>
+                    ) : (
+                      <svg className="w-8 h-8 text-white translate-x-[1.5px]" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M7.5 4.8v14.4c0 .9 1 1.4 1.7.9l10.8-7.2c.6-.4.6-1.4 0-1.8L9.2 3.9c-.7-.5-1.7 0-1.7.9z" />
+                      </svg>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => audioEngine.next()}
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-white/90 hover:text-white transition tap-spring-sm"
+                    aria-label="下一首"
+                  >
+                    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openSheet('comments')}
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white/65 hover:text-white transition relative tap-spring-sm"
+                    aria-label="评论"
+                    title="热评"
+                  >
+                    <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+                      />
+                    </svg>
+                    <span className="absolute top-0.5 right-0 px-1 rounded-full bg-white/18 text-[8px] font-semibold text-white/90 leading-tight">
+                      {commentCount ? commentCount : '99+'}
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  audioEngine.prev();
-                }}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-white/85 tap-spring-sm"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-                </svg>
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  audioEngine.togglePlay();
-                }}
-                className="w-11 h-11 rounded-full liquid-glass-pill flex items-center justify-center tap-spring-sm"
-              >
-                {isPlaying ? (
-                  <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
-                  </svg>
-                ) : (
-                  <svg className="w-5 h-5 text-white translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                )}
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  audioEngine.next();
-                }}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-white/85 tap-spring-sm"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-                </svg>
-              </button>
+
+            {/* RIGHT COLUMN: Full-Height Coda Editorial Word-by-Word Glowing Lyrics with Optical Depth Blur */}
+            <div className="flex-1 min-w-0 h-full relative">
+              {hasRealLyrics ? (
+                <div
+                  ref={landscapeLyricListRef}
+                  {...rotatedLyricScrollHandlers}
+                  onTouchStart={handleLandscapeLyricScroll}
+                  onWheel={handleLandscapeLyricScroll}
+                  className="w-full h-full overflow-y-auto no-scrollbar pl-4 pr-3 space-y-4"
+                  style={{
+                    touchAction: isCssRotatedLandscape ? 'none' : 'pan-y',
+                    paddingTop: `${landscapeLyricPadY}px`,
+                    paddingBottom: `${landscapeLyricPadY}px`,
+                    maskImage: 'linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%)',
+                    WebkitMaskImage: 'linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%)',
+                  }}
+                >
+                  {lyrics.map((line, i) => {
+                    const isActive = i === activeLyricIdx;
+                    const dist = Math.abs(i - activeLyricIdx);
+                    const blurPx =
+                      isActive || landscapeManualScrolling
+                        ? 0
+                        : dist === 1
+                        ? 0.55
+                        : dist === 2
+                        ? 1.25
+                        : 2.0;
+                    const opacityVal = isActive
+                      ? 1
+                      : landscapeManualScrolling
+                      ? 0.62
+                      : dist === 1
+                      ? 0.42
+                      : dist === 2
+                      ? 0.28
+                      : 0.18;
+                    return (
+                      <button
+                        key={`${line.t}_${i}`}
+                        type="button"
+                        ref={(el) => {
+                          landscapeLineRefs.current[i] = el;
+                        }}
+                        onClick={() => {
+                          setLandscapeManualScrolling(false);
+                          audioEngine.seek(Math.max(0, line.t - lyricOffsetSec));
+                          if (!isPlaying) audioEngine.resume();
+                        }}
+                        style={{
+                          fontSize: `${isActive ? landscapeActiveFontPx : landscapeIdleFontPx}px`,
+                          opacity: opacityVal,
+                          filter: blurPx > 0 ? `blur(${blurPx}px)` : 'none',
+                          transform: isActive ? 'scale(1.015)' : 'scale(1)',
+                          transformOrigin: 'left center',
+                        }}
+                        className="block w-full text-left font-bold leading-[1.34] tracking-[-0.015em] text-white transition-[opacity,filter,transform] duration-500 ease-out cursor-pointer"
+                      >
+                        <div>{renderCodaLandscapeLine(line, i, isActive)}</div>
+                        {line.translation && (
+                          <div
+                            className={`mt-1 font-medium leading-snug ${
+                              isActive ? 'text-[14px] text-white/75' : 'text-[12.5px] text-white/55'
+                            }`}
+                          >
+                            {line.translation}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center text-center px-6 space-y-3">
+                  <div className="text-[20px] font-bold text-white/75">暂无同步歌词</div>
+                  <div className="text-[12.5px] text-white/45">可在线检索匹配歌词，或切换全屏动效舞台沉浸欣赏</div>
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setLyricMatchOpen(true)}
+                      className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/22 border border-white/25 text-[12px] font-semibold text-white tap-spring-sm"
+                    >
+                      在线匹配歌词
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLyricView(true)}
+                      className="px-4 py-2 rounded-full bg-sky-500/25 hover:bg-sky-500/35 border border-sky-300/40 text-[12px] font-semibold text-sky-100 tap-spring-sm"
+                    >
+                      进入动效舞台
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-white/50 w-9">{formatTime(currentTime)}</span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="0.2"
-              value={pct}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => audioEngine.seekPercent(Number(e.target.value))}
-              className="flex-1 liquid-slider"
-            />
-            <span className="text-[10px] font-mono text-white/50 w-9 text-right">{formatTime(duration)}</span>
           </div>
         </div>
       ) : (
-        <div className="stage-chrome space-y-3.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[20px] font-bold text-white truncate tracking-tight">{track.title}</h2>
-            <div className="flex items-center flex-wrap gap-1.5 mt-1">
-              <span className="text-[12.5px] text-white/70 truncate">{track.artist}</span>
-              {/* Interactive Quality Switcher Pill (supports auto-switching to a source that provides Hi-Res/FLAC) */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setQualityPopoverOpen((v) => !v);
-                  }}
-                  className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9.5px] font-bold text-amber-200 flex items-center gap-0.5 tap-spring-sm"
-                >
-                  <span>{track.quality || preferredQuality}</span>
-                  <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <path d="M7 10l5 5 5-5" />
-                  </svg>
-                </button>
-                {qualityPopoverOpen && (
-                  <>
-                    <div
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setQualityPopoverOpen(false);
-                      }}
-                      className="fixed inset-0 z-30"
-                    />
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute left-0 bottom-7 z-40 w-[196px] p-2 rounded-[20px] bg-slate-900/95 backdrop-blur-xl border border-white/20 shadow-2xl space-y-1"
-                    >
-                      <div className="px-2 py-1 text-[10px] font-semibold text-white/55 flex items-center justify-between">
-                        <span>切换播放音质</span>
-                        <span className="text-[9px] text-emerald-300/80">自动配源</span>
-                      </div>
-                      {Capacitor.getPlatform() === 'ios' && (
-                        <div className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[9.5px] text-amber-200/95 leading-snug">
-                          提示：iOS 切换无损可能导致歌词与唱词进度不一致
-                        </div>
-                      )}
-                      {(
-                        [
-                          { id: 'Hi-Res', label: 'Hi-Res 母带', desc: '超清无损' },
-                          { id: 'FLAC', label: 'FLAC 无损', desc: '原盘无损' },
-                          { id: '320k', label: '320k 高品', desc: '极速稳定' },
-                          { id: '128k', label: '128k 标准', desc: '省流流畅' },
-                        ] as const
-                      ).map((opt) => {
-                        const active = (track.quality || preferredQuality) === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => {
-                              setQualityPopoverOpen(false);
-                              void audioEngine.switchQuality(opt.id);
-                            }}
-                            className={`w-full px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between transition tap-spring-sm ${
-                              active
-                                ? 'bg-amber-400/22 border border-amber-300/45 text-amber-100'
-                                : 'bg-white/5 border border-transparent text-white/85 hover:bg-white/10'
-                            }`}
-                          >
-                            <span className="text-[11.5px] font-semibold">{opt.label}</span>
-                            <span className="text-[9.5px] text-white/55">{active ? '✓ 当前' : opt.desc}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
+        <>
+          {/* Top Stage Header (Portrait Cover / Portrait & Landscape Folia Lyric Stage) */}
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              scheduleAutoHide();
+            }}
+            className="stage-chrome relative z-20 flex items-center justify-between"
+          >
+            <button
+              onClick={() => setFullPlayerOpen(false)}
+              className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm"
+              aria-label="收起播放页"
+            >
+              <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            <div className="p-1 rounded-full liquid-glass flex items-center gap-0.5 text-[11px]">
               <button
-                onClick={() => openSheet('quickSource')}
-                className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[9.5px] font-semibold text-emerald-200 flex items-center gap-1 tap-spring-sm"
+                onClick={() => setLyricView(false)}
+                className={`px-3 py-1 rounded-full transition ${
+                  !isLyricView ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
+                }`}
               >
-                {isResolving && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping shrink-0" />
-                )}
-                <span>
-                  {isResolving
-                    ? track.platform === 'BL'
-                      ? '加载B站音频...'
-                      : '正在解析切源...'
-                    : `${track.platform === 'BL' ? 'B站纯音频' : track.resolvedBy || channelInfo.shortName}`}
-                </span>
-                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <path d="M7 10l5 5 5-5" />
+                封面
+              </button>
+              <button
+                onClick={() => setLyricView(true)}
+                className={`px-3 py-1 rounded-full transition ${
+                  isLyricView ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
+                }`}
+              >
+                歌词舞台
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 relative">
+              <button
+                type="button"
+                onClick={toggleStageLandscape}
+                className={`w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm ${
+                  isLandscapeActive ? 'ring-1 ring-sky-300/70 text-sky-200' : 'text-white'
+                }`}
+                aria-label={isLandscapeActive ? '退出横屏' : '切换横屏'}
+                title={isLandscapeActive ? '切换竖屏' : '切换横屏'}
+              >
+                <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  {isLandscapeActive ? (
+                    <rect x="6" y="3" width="12" height="18" rx="2.5" />
+                  ) : (
+                    <rect x="3" y="6" width="18" height="12" rx="2.5" />
+                  )}
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 15h.01" />
                 </svg>
               </button>
+              {isLyricView && (
+                <button
+                  type="button"
+                  onClick={() => setOffsetPopoverOpen((v) => !v)}
+                  className={`w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm ${
+                    lyricOffsetSec !== 0 ? 'ring-1 ring-sky-300/70 text-sky-200' : 'text-white'
+                  }`}
+                  aria-label="歌词偏移"
+                  title="歌词时间偏移"
+                >
+                  <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="9" />
+                    <path strokeLinecap="round" d="M12 7v5l3 2" />
+                  </svg>
+                </button>
+              )}
+              <button
+                onClick={() => openSheet('more')}
+                className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm"
+                aria-label="更多"
+              >
+                <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="5" cy="12" r="1.8" />
+                  <circle cx="12" cy="12" r="1.8" />
+                  <circle cx="19" cy="12" r="1.8" />
+                </svg>
+              </button>
+
+              {/* Lyric Time Offset Floating Popover */}
+              {isLyricView && offsetPopoverOpen && renderOffsetPopover('right-0 top-12')}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={() => {
-                const nowLiked = toggleLike(track.id, track);
-                showToast(nowLiked ? '已收藏至融合红心库' : '已取消收藏');
-              }}
-              className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm"
-              aria-label="喜欢"
-            >
-              <svg
-                className={`w-5 h-5 ${liked ? 'text-rose-400 fill-rose-400' : 'text-white/80'}`}
-                viewBox="0 0 24 24"
-                fill={liked ? 'currentColor' : 'none'}
-                stroke="currentColor"
-                strokeWidth="2"
+          {/* Listen Together Live Banner — ALWAYS stays visible in Lyric Stage even when top/bottom chrome auto-hides! */}
+          {ltConnected ? (
+            <div className="relative z-20 flex justify-center mt-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openSheet('listenTogether');
+                }}
+                className="px-3 py-1.5 rounded-full liquid-glass border border-emerald-400/35 flex items-center gap-2 max-w-[92%] tap-spring-sm"
               >
-                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-              </svg>
-            </button>
-            <button
-              onClick={() => openSheet('comments')}
-              className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center relative tap-spring-sm"
-              aria-label="评论"
+                <div className="flex -space-x-1.5 shrink-0">
+                  {ltMembers.slice(0, 2).map((m) => (
+                    <span
+                      key={m.clientId}
+                      className="w-5 h-5 rounded-full border border-white/40 bg-gradient-to-br from-indigo-400 to-fuchsia-400 flex items-center justify-center text-[9px] font-bold text-white overflow-hidden"
+                    >
+                      {m.avatar ? <img src={m.avatar} alt={m.name} className="w-full h-full object-cover" /> : m.name.slice(0, 1)}
+                    </span>
+                  ))}
+                </div>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span className="text-[11px] font-medium text-white/95 truncate">
+                  {ltMembers.length >= 2
+                    ? ltMembers.length === 2
+                      ? `${ltMembers[0].name} 和 ${ltMembers[1].name} 正在一起听歌`
+                      : `${ltMembers[0].name}、${ltMembers[1].name} 等 ${ltMembers.length} 人正在一起听歌`
+                    : `${ltMembers[0]?.name || '你'} 正在房间 ${ltRoomCode} 等待好友一起听`}
+                </span>
+                <svg className="w-3 h-3 text-white/60 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          ) : !isLyricView ? (
+            <div className="stage-chrome flex justify-center mt-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openSheet('listenTogether');
+                }}
+                className="px-3.5 py-1.5 rounded-full liquid-glass border border-white/25 flex items-center gap-1.5 tap-spring-sm"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                <span className="text-[11px] font-medium text-white/90">一起听 · 邀请好友同步听歌</span>
+                <svg className="w-3 h-3 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          ) : null}
+
+          {/* Center Stage Area — pointer-events-none in Lyric View so 3D Machi OrbitControls receives drag & pinch-zoom! */}
+          <div
+            className={`relative flex-1 flex flex-col justify-center my-2 overflow-hidden ${
+              isLyricView ? 'pointer-events-none' : ''
+            }`}
+          >
+            <div
+              className={`flex flex-col items-center justify-center transition-all duration-500 ${
+                isLyricView ? 'opacity-0 scale-90 pointer-events-none' : ''
+              }`}
+              style={{ transitionTimingFunction: 'var(--spring-smooth)' }}
             >
-              <svg className="w-[18px] h-[18px] text-white/85" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+              <div onClick={() => setLyricView(true)} className="relative cursor-pointer group">
+                <div
+                  className="absolute -inset-7 rounded-full opacity-45 pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, var(--orb-1) 0%, transparent 68%)' }}
                 />
-              </svg>
-              <span className="absolute -top-1 -right-1 px-1 rounded-full bg-white/20 backdrop-blur text-[9px] font-semibold">
-                {commentCount ? commentCount : '99+'}
-              </span>
-            </button>
+                <div
+                  className={`relative w-[244px] h-[244px] overflow-hidden shadow-[0_28px_60px_-15px_rgba(0,0,0,0.82)] transition-all duration-500 ${
+                    vinylMode
+                      ? `rounded-full border-[6px] border-white/25 vinyl-spinning ${isPlaying ? '' : 'vinyl-paused'}`
+                      : 'rounded-[34px] border border-white/30'
+                  }`}
+                >
+                  <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} smoothTransition />
+                </div>
+              </div>
+
+              <SpectrumBars />
+
+              <div onClick={() => setLyricView(true)} className="mt-3 text-center px-3 cursor-pointer tap-spring">
+                <div className="text-[14.5px] font-semibold text-white/95 tracking-wide line-clamp-1">{currentLine}</div>
+                <div className="text-[12px] text-white/45 mt-1 truncate">{nextLine}</div>
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* Progress Slider */}
-        <div className="space-y-1.5">
-          <input
-            type="range"
-            min="0"
-            max="100"
-            step="0.2"
-            value={pct}
-            onChange={(e) => audioEngine.seekPercent(Number(e.target.value))}
-            className="w-full liquid-slider"
-          />
-          <div className="flex justify-between text-[11px] font-mono text-white/55">
-            <span>{formatTime(currentTime)}</span>
-            <span>{formatTime(duration)}</span>
-          </div>
-        </div>
+          {/* Bottom Controls: Compact Widescreen Dock in Landscape Lyric Stage vs Full Portrait Bars */}
+          {isLyricView ? (
+            isLandscapeLyricStage ? (
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  scheduleAutoHide();
+                }}
+                className="stage-chrome relative z-20 px-3 py-2 rounded-2xl bg-black/35 backdrop-blur-2xl border border-white/15 flex items-center gap-3"
+              >
+                {/* Track Info */}
+                <div className="min-w-0 w-[26%] flex items-center gap-2 shrink-0">
+                  <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/25 shrink-0">
+                    <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-bold text-white truncate leading-tight">{track.title}</div>
+                    <div className="text-[10px] text-white/60 truncate">{track.artist}</div>
+                  </div>
+                </div>
 
-        {/* Playback Controls */}
-        <div className="flex items-center justify-between px-1 pt-0.5">
-          <button
-            onClick={() => {
-              const next = cyclePlayMode();
-              showToast(`播放模式：${['列表循环', '单曲循环', '心动随机'][next]}`);
-            }}
-            className="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-white tap-spring-sm relative"
-            title="切换播放模式"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 2l4 4-4 4" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 11v-1a4 4 0 014-4h14M7 22l-4-4 4-4" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 13v1a4 4 0 01-4 4H3" />
-            </svg>
-            {playMode === 1 && <span className="absolute text-[8px] font-bold text-sky-300 bottom-1.5">1</span>}
-            {playMode === 2 && <span className="absolute w-1.5 h-1.5 rounded-full bg-rose-400 top-1.5 right-1.5" />}
-          </button>
+                {/* Transport + Inline Progress */}
+                <div className="flex-1 min-w-0 flex items-center gap-2">
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.prev()}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-white/85 tap-spring-sm"
+                    >
+                      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.togglePlay()}
+                      className="w-9 h-9 rounded-full liquid-glass-pill flex items-center justify-center tap-spring-sm"
+                    >
+                      {isPlaying ? (
+                        <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+                        </svg>
+                      ) : (
+                        <svg className="w-4 h-4 text-white translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M8 5v14l11-7z" />
+                        </svg>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.next()}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-white/85 tap-spring-sm"
+                    >
+                      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                      </svg>
+                    </button>
+                  </div>
+                  <span className="text-[10px] font-mono text-white/50 shrink-0">{formatTime(currentTime)}</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="0.2"
+                    value={pct}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => audioEngine.seekPercent(Number(e.target.value))}
+                    className="flex-1 liquid-slider"
+                  />
+                  <span className="text-[10px] font-mono text-white/50 shrink-0">{formatTime(duration)}</span>
+                </div>
 
-          <button
-            onClick={() => audioEngine.prev()}
-            className="w-12 h-12 rounded-full flex items-center justify-center text-white tap-spring-sm"
-            aria-label="上一首"
-          >
-            <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-            </svg>
-          </button>
-
-          <button
-            onClick={() => audioEngine.togglePlay()}
-            className="w-[66px] h-[66px] rounded-full liquid-glass-pill flex items-center justify-center shadow-[0_12px_36px_rgba(255,255,255,0.22)] tap-spring"
-            aria-label="播放/暂停"
-          >
-            {isPlaying ? (
-              <svg className="w-7 h-7 text-white" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
-              </svg>
+                {/* Effect Picker + Subtitle + Match */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEffectPickerOpen(true)}
+                    className="pl-1 pr-2.5 py-1 rounded-full bg-white/18 border border-white/25 flex items-center gap-1.5 tap-spring-sm"
+                  >
+                    <span className="w-5 h-5 rounded-md overflow-hidden border border-white/30 shrink-0 pointer-events-none">
+                      <MiniPreviewCard id={activeNativeMode as typeof lyricStyle} />
+                    </span>
+                    <span className="text-[11px] font-bold text-white whitespace-nowrap">{activeStyleMeta.label}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleStageSubtitle();
+                      showToast(stageSubtitleEnabled ? '已隐藏舞台底部字幕' : '已开启舞台底部字幕');
+                    }}
+                    className={`px-2.5 py-1.5 rounded-full border text-[10.5px] font-semibold tap-spring-sm ${
+                      stageSubtitleEnabled
+                        ? 'bg-white/18 border-white/25 text-white'
+                        : 'bg-black/35 border-white/15 text-white/60'
+                    }`}
+                  >
+                    字幕
+                  </button>
+                  {(track.platform === 'BL' || !track.lyrics?.length) && (
+                    <button
+                      type="button"
+                      onClick={() => setLyricMatchOpen(true)}
+                      className="px-2.5 py-1.5 rounded-full bg-sky-500/25 border border-sky-300/45 text-[10.5px] font-semibold text-sky-100 tap-spring-sm"
+                    >
+                      匹配
+                    </button>
+                  )}
+                </div>
+              </div>
             ) : (
-              <svg className="w-7 h-7 text-white translate-x-[2px]" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            )}
-          </button>
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  scheduleAutoHide();
+                }}
+                className="stage-chrome relative z-20 space-y-3 pt-1"
+              >
+                {/* Collapsed Floating Effect Selector Pill + Quick Bottom Subtitle Toggle */}
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEffectPickerOpen(true)}
+                    className="pl-1.5 pr-3.5 py-1.5 rounded-full bg-white/18 backdrop-blur-xl border border-white/30 shadow-[0_8px_24px_rgba(0,0,0,0.38)] flex items-center gap-2 tap-spring-sm"
+                  >
+                    <span className="w-6 h-6 rounded-lg overflow-hidden border border-white/30 shrink-0 pointer-events-none">
+                      <MiniPreviewCard id={activeNativeMode as typeof lyricStyle} />
+                    </span>
+                    <span className="text-[12.5px] font-bold text-white tracking-wide">{activeStyleMeta.label}</span>
+                    <svg className="w-3.5 h-3.5 text-white/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleStageSubtitle();
+                      showToast(stageSubtitleEnabled ? '已隐藏舞台底部字幕' : '已开启舞台底部字幕');
+                    }}
+                    className={`px-3 py-2 rounded-full backdrop-blur-xl border text-[11px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.32)] tap-spring-sm ${
+                      stageSubtitleEnabled
+                        ? 'bg-white/18 border-white/30 text-white'
+                        : 'bg-black/35 border-white/20 text-white/60'
+                    }`}
+                  >
+                    字幕 {stageSubtitleEnabled ? '开' : '关'}
+                  </button>
+                  {(track.platform === 'BL' || !track.lyrics?.length) && (
+                    <button
+                      type="button"
+                      onClick={() => setLyricMatchOpen(true)}
+                      className="px-3 py-2 rounded-full backdrop-blur-xl bg-sky-500/25 border border-sky-300/45 text-[11px] font-semibold text-sky-100 shadow-[0_8px_24px_rgba(0,0,0,0.32)] tap-spring-sm"
+                    >
+                      匹配歌词
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl overflow-hidden border border-white/25 shrink-0">
+                      <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-bold text-white truncate leading-tight">{track.title}</div>
+                      <div className="text-[10.5px] text-white/60 truncate flex items-center gap-1.5">
+                        <span className="truncate">{track.artist}</span>
+                        <span className="text-[9px] text-emerald-300/90 shrink-0">
+                          {isResolving
+                            ? track.platform === 'BL'
+                              ? '· 加载B站音频...'
+                              : '· 切源中...'
+                            : `· ${track.platform === 'BL' ? 'B站纯音频' : track.resolvedBy || channelInfo.shortName}`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audioEngine.prev();
+                      }}
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-white/85 tap-spring-sm"
+                    >
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                      </svg>
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audioEngine.togglePlay();
+                      }}
+                      className="w-11 h-11 rounded-full liquid-glass-pill flex items-center justify-center tap-spring-sm"
+                    >
+                      {isPlaying ? (
+                        <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+                        </svg>
+                      ) : (
+                        <svg className="w-5 h-5 text-white translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M8 5v14l11-7z" />
+                        </svg>
+                      )}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audioEngine.next();
+                      }}
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-white/85 tap-spring-sm"
+                    >
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-white/50 w-9">{formatTime(currentTime)}</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="0.2"
+                    value={pct}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => audioEngine.seekPercent(Number(e.target.value))}
+                    className="flex-1 liquid-slider"
+                  />
+                  <span className="text-[10px] font-mono text-white/50 w-9 text-right">{formatTime(duration)}</span>
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="stage-chrome space-y-3.5">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[20px] font-bold text-white truncate tracking-tight">{track.title}</h2>
+                  <div className="flex items-center flex-wrap gap-1.5 mt-1">
+                    <span className="text-[12.5px] text-white/70 truncate">{track.artist}</span>
+                    {/* Interactive Quality Switcher Pill (supports auto-switching to a source that provides Hi-Res/FLAC) */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setQualityPopoverOpen((v) => !v);
+                        }}
+                        className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[9.5px] font-bold text-amber-200 flex items-center gap-0.5 tap-spring-sm"
+                      >
+                        <span>{track.quality || preferredQuality}</span>
+                        <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <path d="M7 10l5 5 5-5" />
+                        </svg>
+                      </button>
+                      {qualityPopoverOpen && renderQualityPopover('left-0 bottom-7')}
+                    </div>
+                    <button
+                      onClick={() => openSheet('quickSource')}
+                      className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[9.5px] font-semibold text-emerald-200 flex items-center gap-1 tap-spring-sm"
+                    >
+                      {isResolving && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping shrink-0" />
+                      )}
+                      <span>
+                        {isResolving
+                          ? track.platform === 'BL'
+                            ? '加载B站音频...'
+                            : '正在解析切源...'
+                          : `${track.platform === 'BL' ? 'B站纯音频' : track.resolvedBy || channelInfo.shortName}`}
+                      </span>
+                      <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path d="M7 10l5 5 5-5" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
 
-          <button
-            onClick={() => audioEngine.next()}
-            className="w-12 h-12 rounded-full flex items-center justify-center text-white tap-spring-sm"
-            aria-label="下一首"
-          >
-            <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-            </svg>
-          </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => {
+                      const nowLiked = toggleLike(track.id, track);
+                      showToast(nowLiked ? '已收藏至融合红心库' : '已取消收藏');
+                    }}
+                    className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center tap-spring-sm"
+                    aria-label="喜欢"
+                  >
+                    <svg
+                      className={`w-5 h-5 ${liked ? 'text-rose-400 fill-rose-400' : 'text-white/80'}`}
+                      viewBox="0 0 24 24"
+                      fill={liked ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={() => openSheet('comments')}
+                    className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center relative tap-spring-sm"
+                    aria-label="评论"
+                  >
+                    <svg className="w-[18px] h-[18px] text-white/85" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+                      />
+                    </svg>
+                    <span className="absolute -top-1 -right-1 px-1 rounded-full bg-white/20 backdrop-blur text-[9px] font-semibold">
+                      {commentCount ? commentCount : '99+'}
+                    </span>
+                  </button>
+                </div>
+              </div>
 
-          <button
-            onClick={() => openSheet('queue')}
-            className="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-white tap-spring-sm"
-            title="播放队列"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" d="M4 7h12M4 12h16M4 17h10" />
-            </svg>
-          </button>
-        </div>
-        </div>
+              {/* Progress Slider */}
+              <div className="space-y-1.5">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.2"
+                  value={pct}
+                  onChange={(e) => audioEngine.seekPercent(Number(e.target.value))}
+                  className="w-full liquid-slider"
+                />
+                <div className="flex justify-between text-[11px] font-mono text-white/55">
+                  <span>{formatTime(currentTime)}</span>
+                  <span>{formatTime(duration)}</span>
+                </div>
+              </div>
+
+              {/* Playback Controls */}
+              <div className="flex items-center justify-between px-1 pt-0.5">
+                <button
+                  onClick={() => {
+                    const next = cyclePlayMode();
+                    showToast(`播放模式：${['列表循环', '单曲循环', '心动随机'][next]}`);
+                  }}
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-white tap-spring-sm relative"
+                  title="切换播放模式"
+                >
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 2l4 4-4 4" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 11v-1a4 4 0 014-4h14M7 22l-4-4 4-4" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 13v1a4 4 0 01-4 4H3" />
+                  </svg>
+                  {playMode === 1 && <span className="absolute text-[8px] font-bold text-sky-300 bottom-1.5">1</span>}
+                  {playMode === 2 && <span className="absolute w-1.5 h-1.5 rounded-full bg-rose-400 top-1.5 right-1.5" />}
+                </button>
+
+                <button
+                  onClick={() => audioEngine.prev()}
+                  className="w-12 h-12 rounded-full flex items-center justify-center text-white tap-spring-sm"
+                  aria-label="上一首"
+                >
+                  <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                  </svg>
+                </button>
+
+                <button
+                  onClick={() => audioEngine.togglePlay()}
+                  className="w-[66px] h-[66px] rounded-full liquid-glass-pill flex items-center justify-center shadow-[0_12px_36px_rgba(255,255,255,0.22)] tap-spring"
+                  aria-label="播放/暂停"
+                >
+                  {isPlaying ? (
+                    <svg className="w-7 h-7 text-white" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+                    </svg>
+                  ) : (
+                    <svg className="w-7 h-7 text-white translate-x-[2px]" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => audioEngine.next()}
+                  className="w-12 h-12 rounded-full flex items-center justify-center text-white tap-spring-sm"
+                  aria-label="下一首"
+                >
+                  <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                  </svg>
+                </button>
+
+                <button
+                  onClick={() => openSheet('queue')}
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-white tap-spring-sm"
+                  title="播放队列"
+                >
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" d="M4 7h12M4 12h16M4 17h10" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Top-level Effect Gallery Sheet (mounted outside overflow-hidden center stage to prevent partial white clipping) */}
       <FoliaEffectPickerModal
         open={effectPickerOpen}
+        isLandscape={isLandscapeActive}
+        isCssRotated={isCssRotatedLandscape}
         activeStyle={activeNativeMode as typeof lyricStyle}
         lyricFontSize={lyricFontSize}
         onSelect={(st, toast) => {
@@ -1096,8 +1962,8 @@ export const FullPlayerStage: React.FC = () => {
       {isFullPlayerOpen && autoMatchPrompt && autoMatchPrompt.trackId === track.id && (
         <div
           onClick={(e) => e.stopPropagation()}
-          style={{ top: 'calc(68px + var(--safe-top))' }}
-          className="fixed left-4 right-4 z-[75] flex justify-center pointer-events-none"
+          style={{ top: isLandscapeActive ? '12px' : 'calc(68px + var(--safe-top))' }}
+          className="absolute left-4 right-4 z-[75] flex justify-center pointer-events-none"
         >
           <div className="pointer-events-auto max-w-[380px] w-full px-3 py-2 rounded-2xl bg-slate-900/88 backdrop-blur-xl border border-sky-300/35 shadow-[0_12px_32px_rgba(0,0,0,0.48)] flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
@@ -1148,6 +2014,7 @@ export const FullPlayerStage: React.FC = () => {
           scheduleAutoHide();
         }}
       />
+      </div>
     </section>
   );
 };

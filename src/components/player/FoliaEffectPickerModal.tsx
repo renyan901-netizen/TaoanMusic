@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useRotatedScroll } from '../../core/useRotatedScroll';
 import type { LyricStyle } from '../../types/music';
 
 export interface FoliaStyleMeta {
@@ -32,6 +33,8 @@ export const FOLIA_STYLE_LIST: FoliaStyleMeta[] = [
 
 interface FoliaEffectPickerModalProps {
   open: boolean;
+  isLandscape?: boolean;
+  isCssRotated?: boolean;
   activeStyle: LyricStyle;
   lyricFontSize: number;
   onSelect: (style: LyricStyle, toast: string) => void;
@@ -95,7 +98,10 @@ export const MiniPreviewCard: React.FC<{ id: LyricStyle }> = React.memo(({ id })
         <div className="w-full h-full relative overflow-hidden bg-gradient-to-br from-[#6a4835] via-[#2e201a] to-[#4a362c]">
           <span className="absolute top-6 left-4 text-[10px] text-white/80">你</span>
           <span className="absolute top-5 left-8 text-[11px] text-white/90">呼</span>
-          <span className="absolute top-7 left-12 text-[15px] font-bold text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.7)]">
+          <span
+            className="absolute top-7 left-12 text-[15px] font-bold text-white"
+            style={{ textShadow: '0 0 8px rgba(255,255,255,0.65)' }}
+          >
             滴
           </span>
           <span className="absolute top-6 right-5 text-[10px] text-white/80">雨</span>
@@ -129,7 +135,7 @@ export const MiniPreviewCard: React.FC<{ id: LyricStyle }> = React.memo(({ id })
             <div className="text-[6px] tracking-widest text-white/45 mt-0.5">MONET</div>
           </div>
           <div className="space-y-1 text-left">
-            <div className="text-[6.5px] text-white/35 blur-[0.4px] truncate">窗外的雨滴 一滴滴累积</div>
+            <div className="text-[6.5px] text-white/30 truncate">窗外的雨滴 一滴滴累积</div>
             <div className="text-[7px] text-white/45 truncate">屋内的湿气像储存爱你的记忆</div>
             <div className="text-[8px] font-bold text-white truncate">真希望雨能下不停</div>
             <div className="text-[6.5px] text-white/40 truncate">雨爱的秘密能一直延续</div>
@@ -141,16 +147,22 @@ export const MiniPreviewCard: React.FC<{ id: LyricStyle }> = React.memo(({ id })
     case 'lumiere':
       return (
         <div className="w-full h-full relative overflow-hidden bg-[#17110e] flex flex-col items-center justify-center">
-          <span className="absolute top-1.5 left-2 text-[9px] text-white/25 blur-[0.6px]">信</span>
-          <span className="absolute top-2 right-2 text-[10px] text-white/25 blur-[0.6px]">看到</span>
-          <span className="absolute bottom-2 left-3 text-[9px] text-white/20 blur-[0.8px]">爱</span>
-          <span className="absolute bottom-2 right-3 text-[10px] text-white/20 blur-[0.8px]">记忆</span>
-          <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-amber-100/80 to-transparent blur-[1px] absolute" />
+          <span className="absolute top-1.5 left-2 text-[9px] text-white/22">信</span>
+          <span className="absolute top-2 right-2 text-[10px] text-white/22">看到</span>
+          <span className="absolute bottom-2 left-3 text-[9px] text-white/18">爱</span>
+          <span className="absolute bottom-2 right-3 text-[10px] text-white/18">记忆</span>
+          <div className="w-full h-[2px] bg-gradient-to-r from-transparent via-amber-100/75 to-transparent absolute" />
           <div className="relative z-10 text-center leading-tight">
-            <div className="text-[13px] font-black text-amber-50 drop-shadow-[0_0_10px_rgba(255,235,200,0.95)]">
+            <div
+              className="text-[13px] font-black text-amber-50"
+              style={{ textShadow: '0 0 8px rgba(255,235,200,0.85)' }}
+            >
               彩虹的
             </div>
-            <div className="text-[17px] font-black text-white drop-shadow-[0_0_14px_rgba(255,255,255,0.95)]">
+            <div
+              className="text-[17px] font-black text-white"
+              style={{ textShadow: '0 0 12px rgba(255,255,255,0.85)' }}
+            >
               美丽
             </div>
           </div>
@@ -261,8 +273,10 @@ export const MiniPreviewCard: React.FC<{ id: LyricStyle }> = React.memo(({ id })
   }
 });
 
-export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
+export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = React.memo(({
   open,
+  isLandscape = false,
+  isCssRotated = false,
   activeStyle,
   lyricFontSize,
   onSelect,
@@ -271,16 +285,22 @@ export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
   onClose,
 }) => {
   const [showTune, setShowTune] = useState(false);
+  const scrollListRef = useRef<HTMLDivElement | null>(null);
   const selectedBtnRef = useRef<HTMLButtonElement | null>(null);
+  const rotatedScrollHandlers = useRotatedScroll(open && isCssRotated, scrollListRef);
 
-  // Auto-scroll to center the currently selected lyric effect every time the gallery opens
+  // Smoothly scroll ONLY inside scrollListRef (never scrollIntoView which can fight rotated containers!)
   useEffect(() => {
     if (!open) return;
     const rafId = requestAnimationFrame(() => {
-      selectedBtnRef.current?.scrollIntoView({ block: 'center', behavior: 'auto' });
+      const box = scrollListRef.current;
+      const btn = selectedBtnRef.current;
+      if (!box || !btn) return;
+      const target = btn.offsetTop - box.clientHeight * 0.42 + btn.clientHeight * 0.5;
+      box.scrollTop = Math.max(0, target);
     });
     return () => cancelAnimationFrame(rafId);
-  }, [open]);
+  }, [open, isLandscape]);
 
   if (!open) return null;
 
@@ -290,52 +310,72 @@ export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
         e.stopPropagation();
         onClose();
       }}
-      className="absolute inset-0 z-[95] bg-black/60 flex items-end justify-center"
+      className="absolute inset-0 z-[95] bg-black/58 flex items-end justify-center overflow-hidden"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ paddingBottom: 'calc(18px + var(--safe-bottom))' }}
-        className="w-full max-w-[430px] h-[78vh] max-h-[78vh] rounded-t-[32px] bg-[#f4f6f9] border-t border-white shadow-[0_-14px_40px_rgba(0,0,0,0.42)] flex flex-col overflow-hidden text-slate-900"
+        style={{
+          paddingBottom: isLandscape ? '10px' : 'calc(18px + var(--safe-bottom))',
+        }}
+        className={`${
+          isLandscape
+            ? 'w-[min(680px,94%)] h-[86%] max-h-[86%] rounded-t-[26px]'
+            : 'w-full max-w-[430px] h-[78%] max-h-[78%] rounded-t-[32px]'
+        } bg-[#f4f6f9] border-t border-white shadow-[0_-14px_40px_rgba(0,0,0,0.42)] flex flex-col overflow-hidden text-slate-900`}
       >
         {/* Drag handle */}
-        <div className="pt-2.5 pb-1 flex justify-center shrink-0">
+        <div className={`${isLandscape ? 'pt-2 pb-0.5' : 'pt-2.5 pb-1'} flex justify-center shrink-0`}>
           <div className="w-10 h-1 rounded-full bg-slate-400/45" />
         </div>
 
         {/* Header */}
-        <div className="px-5 pt-1 pb-3 flex items-center justify-between shrink-0">
-          <div className="w-14" />
-          <h3 className="text-[16px] font-bold tracking-tight text-slate-900">歌词效果</h3>
+        <div className={`px-5 ${isLandscape ? 'pt-0.5 pb-1.5' : 'pt-1 pb-3'} flex items-center justify-between shrink-0`}>
+          {isLandscape ? (
+            <button
+              type="button"
+              onClick={() => setShowTune((v) => !v)}
+              className="px-3 py-1 rounded-full bg-sky-500/12 border border-sky-400/30 text-[12px] font-semibold text-sky-700 tap-spring-sm"
+            >
+              {showTune ? '收起调整' : '字号 / 壁纸'}
+            </button>
+          ) : (
+            <div className="w-14" />
+          )}
+          <h3 className={`${isLandscape ? 'text-[14.5px]' : 'text-[16px]'} font-bold tracking-tight text-slate-900`}>
+            歌词效果
+          </h3>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-full bg-white shadow-sm border border-slate-200/90 text-[13px] font-semibold text-slate-800 tap-spring-sm"
+            className="px-4 py-1.5 rounded-full bg-white shadow-sm border border-slate-200/90 text-[12.5px] font-semibold text-slate-800 tap-spring-sm"
           >
             确定
           </button>
         </div>
 
         {/* Tune bar */}
-        <div className="px-4 pb-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowTune((v) => !v)}
-            className="w-full flex items-center justify-between py-2 px-1 text-[13.5px] font-semibold text-sky-600"
-          >
-            <span>调整这个效果</span>
-            <svg
-              className={`w-4 h-4 text-slate-500 transition-transform ${showTune ? 'rotate-90' : ''}`}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
+        <div className={`px-4 ${isLandscape ? 'pb-1.5' : 'pb-2.5'} shrink-0`}>
+          {!isLandscape && (
+            <button
+              type="button"
+              onClick={() => setShowTune((v) => !v)}
+              className="w-full flex items-center justify-between py-2 px-1 text-[13.5px] font-semibold text-sky-600"
             >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
+              <span>调整这个效果</span>
+              <svg
+                className={`w-4 h-4 text-slate-500 transition-transform ${showTune ? 'rotate-90' : ''}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          )}
 
           {showTune && (
-            <div className="mt-1 p-3 rounded-2xl bg-white/85 border border-slate-200/80 flex items-center justify-between gap-3">
+            <div className="mt-1 p-2.5 rounded-2xl bg-white/90 border border-slate-200/80 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-medium text-slate-600">歌词字号</span>
                 <button
@@ -370,12 +410,17 @@ export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
           )}
         </div>
 
-        {/* 3-Column Visual Effect Gallery Grid (smooth native scrolling, never contain:size) */}
+        {/* Visual Effect Gallery Grid (percentage-height + rotated pointer scroll + GPU-light cards = locked 60fps!) */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto px-4 pb-6 smooth-scroll overscroll-contain"
-          style={{ WebkitOverflowScrolling: 'touch' }}
+          ref={scrollListRef}
+          {...rotatedScrollHandlers}
+          className="flex-1 min-h-0 overflow-y-auto px-4 pb-5 overscroll-contain"
+          style={{
+            WebkitOverflowScrolling: 'touch',
+            touchAction: isCssRotated ? 'none' : 'pan-y',
+          }}
         >
-          <div className="grid grid-cols-3 gap-x-3 gap-y-4">
+          <div className={`grid ${isLandscape ? 'grid-cols-5 gap-x-2.5 gap-y-3' : 'grid-cols-3 gap-x-3 gap-y-4'}`}>
             {FOLIA_STYLE_LIST.map((item) => {
               const selected = activeStyle === item.id;
               return (
@@ -388,9 +433,9 @@ export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
                   style={{ contain: 'layout style paint' }}
                 >
                   <div
-                    className={`w-full aspect-[3/4] rounded-[16px] overflow-hidden relative ${
+                    className={`w-full ${isLandscape ? 'aspect-[4/3]' : 'aspect-[3/4]'} rounded-[14px] overflow-hidden relative ${
                       selected
-                        ? 'ring-[2.5px] ring-sky-500 shadow-[0_6px_18px_rgba(14,165,233,0.32)]'
+                        ? 'ring-[2.5px] ring-sky-500 shadow-[0_4px_12px_rgba(14,165,233,0.28)]'
                         : 'ring-1 ring-slate-300/80'
                     }`}
                   >
@@ -404,7 +449,7 @@ export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
                     )}
                   </div>
                   <span
-                    className={`text-[12.5px] leading-tight ${
+                    className={`${isLandscape ? 'text-[11.5px]' : 'text-[12.5px]'} leading-tight ${
                       selected ? 'font-bold text-sky-600' : 'font-medium text-slate-700'
                     }`}
                   >
@@ -418,4 +463,4 @@ export const FoliaEffectPickerModal: React.FC<FoliaEffectPickerModalProps> = ({
       </div>
     </div>
   );
-};
+});

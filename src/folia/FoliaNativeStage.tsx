@@ -212,32 +212,33 @@ export const FoliaNativeStage: React.FC<FoliaNativeStageProps> = ({
 
   useEffect(() => {
     if (!isFullPlayerOpen || !isLyricView) return;
+    if (!isPlaying) {
+      // Idle state (paused or Effect Picker open): set calm audio bands ONCE and stop 60fps RAF to free GPU/CPU for smooth modal scrolling!
+      audioPower.set(0.06);
+      audioBands.bass.set(0.05);
+      audioBands.lowMid.set(0.05);
+      audioBands.mid.set(0.05);
+      audioBands.vocal.set(0.05);
+      audioBands.treble.set(0.04);
+      return;
+    }
     let rafId = 0;
     const tick = (nowMs: number) => {
       const t = Math.max(0, audioEngine.getPreciseCurrentTime() + lyricOffsetSec);
       foliaCurrentTime.set(t);
       foliaLyricTime.set(t);
 
-      if (isPlaying) {
-        const p = nowMs * 0.004;
-        const bassVal = 0.32 + 0.24 * Math.sin(p * 1.9) ** 2;
-        const midVal = 0.28 + 0.2 * Math.sin(p * 2.7 + 1.1) ** 2;
-        const vocalVal = 0.36 + 0.22 * Math.sin(p * 3.3 + 2.2) ** 2;
-        const trebleVal = 0.22 + 0.18 * Math.sin(p * 4.1 + 0.7) ** 2;
-        audioPower.set((bassVal + vocalVal) * 0.5);
-        audioBands.bass.set(bassVal);
-        audioBands.lowMid.set((bassVal + midVal) * 0.5);
-        audioBands.mid.set(midVal);
-        audioBands.vocal.set(vocalVal);
-        audioBands.treble.set(trebleVal);
-      } else {
-        audioPower.set(0.06);
-        audioBands.bass.set(0.05);
-        audioBands.lowMid.set(0.05);
-        audioBands.mid.set(0.05);
-        audioBands.vocal.set(0.05);
-        audioBands.treble.set(0.04);
-      }
+      const p = nowMs * 0.004;
+      const bassVal = 0.32 + 0.24 * Math.sin(p * 1.9) ** 2;
+      const midVal = 0.28 + 0.2 * Math.sin(p * 2.7 + 1.1) ** 2;
+      const vocalVal = 0.36 + 0.22 * Math.sin(p * 3.3 + 2.2) ** 2;
+      const trebleVal = 0.22 + 0.18 * Math.sin(p * 4.1 + 0.7) ** 2;
+      audioPower.set((bassVal + vocalVal) * 0.5);
+      audioBands.bass.set(bassVal);
+      audioBands.lowMid.set((bassVal + midVal) * 0.5);
+      audioBands.mid.set(midVal);
+      audioBands.vocal.set(vocalVal);
+      audioBands.treble.set(trebleVal);
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -261,6 +262,44 @@ export const FoliaNativeStage: React.FC<FoliaNativeStageProps> = ({
 
   const fontScale = Math.max(0.75, Math.min(1.5, lyricFontSize / 20));
 
+  const modeBackground = useMemo(() => {
+    if (nativeMode === 'classic' || nativeMode === 'tilt') {
+      return { mode: 'sora' as const };
+    }
+    if (nativeMode === 'cadenza' || nativeMode === 'metaphor') {
+      return { mode: 'latent' as const };
+    }
+    if (nativeMode === 'partita') {
+      return { mode: 'nomand' as const };
+    }
+    return { mode: 'monet' as const };
+  }, [nativeMode]);
+
+  const classicTuning = useMemo(
+    () => ({
+      enableWordRotation: false,
+      breathingFloatMultiplier: 0.65,
+      useLegacyLayout: false,
+      wordSpacing: 0.72,
+      avoidOverlap: true,
+      handwriting: false,
+    }),
+    []
+  );
+
+  const cadenzaTuning = useMemo(
+    () => ({
+      render: { scale: 'global' as const, antialias: 'global' as const },
+      fontScale: 1.16,
+      widthRatio: 0.86,
+      motionAmount: 1.55,
+      glowIntensity: 1.45,
+      beamIntensity: 0.92,
+      handwriting: false,
+    }),
+    []
+  );
+
   if (!isFullPlayerOpen || !isLyricView) {
     return null;
   }
@@ -277,6 +316,9 @@ export const FoliaNativeStage: React.FC<FoliaNativeStageProps> = ({
           lines={foliaLines as any}
           theme={theme}
           subtitleTheme={theme}
+          background={modeBackground as any}
+          classicTuning={classicTuning}
+          cadenzaTuning={cadenzaTuning}
           isDaylight={false}
           audioPower={isPlaying ? audioPower : staticMotionZero}
           audioBands={audioBands}
