@@ -2,6 +2,42 @@
 
 Taoan 是一个纯净液态玻璃多源聚合音乐播放器，提供本地曲库、播放队列、歌单和动态歌词舞台。应用不内置第三方音源脚本。你可以在「音源中心 → 导入音源」选择 .zip 音源包、一个或多个自定义 .js 脚本，也可以粘贴脚本。请使用来源可信、你有权使用的脚本和媒体。
 
+![Taoan · 四端互联的开源音乐播放器](docs/taoan/01-taoan.jpg)
+
+[下载四端安装包](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.2) · [查看图集总览](docs/taoan/gallery.jpg) · [本地开发](#本地开发)
+
+## 音乐与音源
+
+| ![多平台聚合与歌单同步](docs/taoan/02-collection.jpg) | ![自定义音源、可用性检测与智能排序](docs/taoan/03-sources.jpg) |
+| :---: | :---: |
+
+Taoan 不内置第三方音源。
+
+## 播放体验
+
+| ![悬浮播放栏、滑动切歌与环形进度](docs/taoan/04-swipe.jpg) | ![六款彩胶材质、机械唱臂和唱机歌词](docs/taoan/05-vinyl.jpg) |
+| :---: | :---: |
+
+![五种 3D 唱片架](docs/taoan/06-record-shelf.jpg)
+
+| ![横屏彩胶唱机与双栏歌词](docs/taoan/07-vinyl-landscape.jpg) | ![横屏双栏与逐字流光歌词](docs/taoan/08-lyrics.jpg) |
+| :---: | :---: |
+
+## 浏览与分享
+
+| ![歌单封面墙与画报播放](docs/taoan/09-cover-wall.jpg) | ![一起听与房间互动弹幕](docs/taoan/10-listen-together.jpg) |
+| :---: | :---: |
+
+## 桌面与客厅
+
+![Windows 桌面版与 TV 精简版](docs/taoan/11-big-screens.jpg)
+
+![Android、iOS 自签、Windows、TV 精简版四端数据同步](docs/taoan/12-sync.jpg)
+
+*图片使用演示曲目和房间消息。不同平台的可用功能有所区别；开源版的一起听和云同步默认关闭，需配置自托管服务后使用。*
+
+---
+
 ## 本地开发
 
 准备 Node.js 22 或更高版本及 npm。在项目根目录执行：
