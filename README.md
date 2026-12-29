@@ -36,27 +36,125 @@ Taoan 不内置第三方音源。
 
 *图片使用演示曲目和房间消息。不同平台的可用功能有所区别；开源版的一起听和云同步默认关闭，需配置自托管服务后使用。*
 
+## 当前版本 · V1.0.2
+
+Taoan 提供 Android、iOS、Windows 与 Android TV / 投影仪版本。本次合集包含 Android / iOS V1.0.2，以及 Windows / TV V1.0.1 成品。iOS 附件为未签名 IPA，需要自行签名安装。
+
+- 品牌与星轨界面：全新「星轨声波」图标和开屏动效、「星夜蓝」主题及「星轨夜空」动态壁纸；更新首页、发现、资料库、设置中心和底部滑动切歌手势。
+- 彩胶唱片机：六款彩胶材质、机械唱臂、可展开的诗意歌词、横竖屏平滑切换，以及五种 3D 唱片架布局与曲目拖动排序。
+- Windows：宽屏界面、鼠标滚轮操控唱片架与独立桌面悬浮歌词。
+- Android TV / 投影：轻量彩胶模式与遥控器操作，针对 Chrome 66 WebView 适配。大眼橙 Air 3 投影仪兼容性来自维护者实机测试，不代表所有设备均能达到相同帧率。
+- 修复语义版本比较逻辑，合入音频中途静默卡顿的自动重解析守护。
+
+所有成品均不内置第三方音源；请自行导入有权使用的自定义脚本或 `.zip` 音源包。开源源码中的在线更新、云同步和一起听服务仍默认关闭，未接入私有遥测。Release 中的维护者签名成品与自建开源版本可能使用不同的服务配置，请按需自行构建。
+
+[查看完整发布记录](https://github.com/renyan901-netizen/TaoanMusic/releases)
+
 ---
 
 ## 本地开发
 
-准备 Node.js 22 或更高版本及 npm。在项目根目录执行：
+建议使用 **Node.js 22 LTS，至少 22.12.0**。仓库中的 Electron 依赖要求 Node.js ≥22.12.0。先在项目根目录安装锁定的依赖，再启动开发服务：
 
-    npm install
-    npm run dev
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
 
-生产构建执行：
+浏览器打开终端提示的地址，默认是 `http://localhost:5173`；在地址后加 `?desktop=1` 可以预览桌面布局，但原生桌面能力需要在 Electron 中使用。
 
-    npm run build
+生产构建与预览：
 
-构建输出位于 dist/。桌面开发可先构建，再执行 npm run desktop:start。
+```powershell
+npm.cmd run build
+npm.cmd run preview
+```
+
+`build` 先运行 TypeScript 检查，再运行 Vite，产物写入 `dist/`。`preview` 只用于本地查看生产产物，不代替桌面或手机原生环境。
+
+以下 Windows 示例使用 PowerShell，逐条执行，前一条成功后再继续。在 macOS / Linux 中使用 `npm`、`npx`，不加 `.cmd`。
 
 ## Android 构建
 
-1. 安装 JDK 17 和 Android SDK Platform 34。配置 ANDROID_HOME，或在 android/local.properties 中填写 sdk.dir。可以参考 [local.properties.example](android/local.properties.example)。
-2. 在项目根目录依次执行 npm run build 和 npm run cap:sync。
-3. 进入 android/。Windows 上执行 .\\gradlew.bat assembleOfficialDebug，macOS 或 Linux 上执行 ./gradlew assembleOfficialDebug。测试渠道对应 assembleBetaDebug。
-4. APK 输出在 android/app/build/outputs/apk/。发布构建可用 assembleOfficialRelease。若需要签名，请自行生成密钥库，通过 TAOAN_RELEASE_KEYSTORE、TAOAN_RELEASE_STORE_PASSWORD、TAOAN_RELEASE_KEY_ALIAS、TAOAN_RELEASE_KEY_PASSWORD 环境变量或 android/local.properties 提供签名参数。四项全空时，发布构建生成未签名包。签名文件与本地配置应留在仓库外或保持忽略。
+准备 **JDK 17**、Android SDK Platform 34 和对应的 SDK Build-Tools。项目使用 Gradle Wrapper 8.2.1 与 Android Gradle Plugin 8.2.1，无需另装系统 Gradle。设置 `JAVA_HOME`、`ANDROID_HOME`，或在 `android/local.properties` 中填写 `sdk.dir`，可以参考 [配置示例](android/local.properties.example)。
+
+在项目根目录执行普通手机版构建：
+
+```powershell
+npm.cmd run build
+npm.cmd run cap:sync
+Set-Location android
+.\gradlew.bat assembleOfficialDebug
+Set-Location ..
+```
+
+`cap:sync` 当前等价于 `npx cap sync android`，会把 `dist/` 同步到 Android 工程，并更新原生插件依赖。不要跳过网页构建或同步，避免打入旧的页面产物。
+
+| 构建目标 | 在 `android/` 中执行 | APK 输出目录 |
+| --- | --- | --- |
+| 正式渠道调试包 | `.\gradlew.bat assembleOfficialDebug` | `app/build/outputs/apk/official/debug/` |
+| 测试渠道调试包 | `.\gradlew.bat assembleBetaDebug` | `app/build/outputs/apk/beta/debug/` |
+| 正式渠道发布包 | `.\gradlew.bat assembleOfficialRelease` | `app/build/outputs/apk/official/release/` |
+
+调试包使用调试签名，不等于 Release 中维护者签名的正式安装包。发布签名通过环境变量或 `android/local.properties` 提供以下四项：
+
+- `TAOAN_RELEASE_KEYSTORE`：自己的密钥库路径，建议使用绝对路径。
+- `TAOAN_RELEASE_STORE_PASSWORD`：密钥库密码。
+- `TAOAN_RELEASE_KEY_ALIAS`：密钥别名。
+- `TAOAN_RELEASE_KEY_PASSWORD`：密钥密码。
+
+四项必须同时提供，或者全部留空；留空时发布构建生成未签名 APK。签名文件与本地配置不提交到 Git。自行签名的包不能直接覆盖使用其他签名证书的已安装版本。
+
+## Windows 桌面构建
+
+在 Windows 项目根目录启动桌面版：
+
+```powershell
+npm.cmd run build
+npm.cmd run desktop:start
+```
+
+生成 Windows x64 安装版与便携版：
+
+```powershell
+npm.cmd run desktop:build
+```
+
+该脚本会先执行网页生产构建，再调用 electron-builder，产物写入 `release-desktop/`，文件版本来自 `package.json`。首次构建需联网获取 Electron 与打包工具；仓库未配置 Windows 代码签名，构建产物不会自动获得发布者签名。
+
+## iOS 构建
+
+需在 **macOS** 上准备 Xcode 与 CocoaPods；Windows 上的网页构建不能直接生成 iOS IPA。在项目根目录安装依赖后执行：
+
+```sh
+npm run build
+npx cap sync ios
+npx cap open ios
+```
+
+`cap sync ios` 会同步网页资源、更新插件并安装 Pods。使用 Xcode 打开的 `ios/App/App.xcworkspace`，选择自己的开发团队与 Bundle Identifier，再运行到设备或通过 **Product → Archive** 归档并按自己的签名方式导出。
+
+iOS 的 Version / Build 分别取自 Xcode 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`，**不会自动继承 `package.json`**。仓库当前的 iOS 工程默认标识为 `com.tamusic.app`，版本为 `1.0`、构建号为 `1`；如需打包 V1.0.2，请自行设置为 `1.0.2` / `149`，并检查实际使用的 Bundle Identifier 与签名配置。仅执行上述同步命令不会复现维护者 Release 中的未签名 IPA。
+
+## Android TV / 投影版构建
+
+TV 界面由构建时的 `VITE_TV_MODE=1` 启用；`VITE_LEGACY_TARGET=1` 用于启用 Chrome 66 的语法与样式兼容处理。使用与 Android 手机版相同的 JDK / SDK 环境，在项目根目录执行：
+
+```powershell
+$env:VITE_TV_MODE = '1'
+$env:VITE_LEGACY_TARGET = '1'
+npm.cmd run build
+Remove-Item Env:\VITE_TV_MODE -ErrorAction SilentlyContinue
+Remove-Item Env:\VITE_LEGACY_TARGET -ErrorAction SilentlyContinue
+npm.cmd run cap:sync
+Set-Location android
+.\gradlew.bat assembleOfficialDebug
+Set-Location ..
+```
+
+构建完成后，APK 仍在 `android/app/build/outputs/apk/official/debug/`。需要发布包时，配置自己的签名并改用 `assembleOfficialRelease`。
+
+当前仓库没有独立的 TV Gradle flavor：TV 与手机版复用 Android 渠道和包名。切回手机版时，清除这两个构建标记后，重新执行普通的网页构建和 `cap:sync`，不要复用 TV 的 `dist/`。旧 WebView 的实际兼容性还取决于设备和自行导入的音源脚本。
 
 ## 可选的自托管服务
 
@@ -67,24 +165,6 @@ Taoan 不内置第三方音源。
 | VITE_UPDATE_MANIFEST_URL | 更新清单的完整 HTTPS URL。格式为 official / beta 下各自的 android / ios / windows 对象，安装包地址放在 url 字段。 |
 | VITE_LISTEN_TOGETHER_URL | 自托管「一起听」服务的基础 URL，需要支持 /ws/lobby 和 /ws/<房间码>。 |
 | VITE_CLOUD_SYNC_URL | 兼容账号同步协议的自托管 HTTPS 接口，用于注册、登录和同步。配置后，客户端会向此端点发送账号验证及同步数据。 |
-
-## V1.0.2 四端版本
-
-Taoan 提供 Android、iOS、Windows 与 Android TV / 投影仪版本。本次合集包含 Android / iOS V1.0.2，以及 Windows / TV V1.0.1 成品；文件名保留各平台实际版本，未重新打包或改名。iOS 附件为未签名 IPA，需要自行签名安装。
-
-- 品牌与星轨界面：全新「星轨声波」图标和开屏动效、「星夜蓝」主题及「星轨夜空」动态壁纸；更新首页、发现、资料库、设置中心和底部滑动切歌手势。
-- 彩胶唱片机：六款彩胶材质、机械唱臂、可展开的诗意歌词、横竖屏平滑切换，以及五种 3D 唱片架布局与曲目拖动排序。
-- Windows：宽屏界面、鼠标滚轮操控唱片架与独立桌面悬浮歌词。
-- Android TV / 投影：轻量彩胶模式与遥控器操作，针对 Chrome 66 WebView 适配。大眼橙 Air 3 投影仪兼容性来自维护者实机测试，不代表所有设备均能达到相同帧率。
-- 修复语义版本比较逻辑，合入音频中途静默卡顿的自动重解析守护。
-
-所有成品均不内置第三方音源；请自行导入有权使用的自定义脚本或 `.zip` 音源包。开源源码中的在线更新、云同步和一起听服务仍默认关闭，未接入私有遥测。Release 中的维护者签名成品与自建开源版本可能使用不同的服务配置，请按需自行构建。
-
-## V0.0.146
-
-- 横屏播放页采用封面、播控与逐字歌词双栏布局，支持一键切换横竖屏。
-- 歌单新增互动封面墙，支持五种布局、拖动、捏合缩放及封面展开后的快捷播放。
-- 修复歌词舞台中「浮名」的裁剪问题，调整「流光」与「心象」的视觉效果，并优化歌词效果选择和横屏菜单。
 
 ## 许可证与致谢
 
