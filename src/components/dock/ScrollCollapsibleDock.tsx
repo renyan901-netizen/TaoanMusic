@@ -107,6 +107,71 @@ export const ScrollCollapsibleDock: React.FC<DockProps> = ({ hiddenByBatch }) =>
   const [hoverIdx, setHoverIdx] = useState(safeTabIdx);
   const isLensActive = (isPressing || isDragging) && !dockCollapsed;
 
+  // MiniPlayer tactile swipe gesture (swipe left/right to skip track, swipe up to open full player!)
+  const [miniDragX, setMiniDragX] = useState(0);
+  const miniSwipeRef = useRef<{ active: boolean; pointerId: number; x: number; y: number; moved: boolean }>({
+    active: false,
+    pointerId: -1,
+    x: 0,
+    y: 0,
+    moved: false,
+  });
+
+  const handleMiniPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement)?.closest('button')) return;
+    miniSwipeRef.current = { active: true, pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    setMiniDragX(0);
+  };
+
+  const handleMiniPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = miniSwipeRef.current;
+    if (!s.active || s.pointerId !== e.pointerId) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    if (!s.moved && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      s.moved = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    if (s.moved && Math.abs(dx) >= Math.abs(dy)) {
+      const damped = Math.max(-28, Math.min(28, dx * 0.35));
+      setMiniDragX(damped);
+    }
+  };
+
+  const handleMiniPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = miniSwipeRef.current;
+    if (!s.active || s.pointerId !== e.pointerId) return;
+    s.active = false;
+    setMiniDragX(0);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+      s.moved = true;
+      if (dx < 0) void audioEngine.next();
+      else void audioEngine.prev();
+    } else if (dy < -32 && Math.abs(dy) > Math.abs(dx)) {
+      s.moved = true;
+      setFullPlayerOpen(true);
+    }
+  };
+
+  const handleMiniPointerCancel = () => {
+    miniSwipeRef.current.active = false;
+    miniSwipeRef.current.moved = false;
+    setMiniDragX(0);
+  };
+
+  const ringDeg = Math.round((pct / 100) * 360);
+
   // Always reset drag state cleanly if dock collapses mid-interaction
   useEffect(() => {
     if (dockCollapsed) {
@@ -298,21 +363,42 @@ export const ScrollCollapsibleDock: React.FC<DockProps> = ({ hiddenByBatch }) =>
         dockCollapsed ? 'dock-collapsed' : ''
       }`}
     >
-      {/* 1. Expanded Floating Liquid Glass MiniPlayer (fixed width, pure GPU transform+opacity, zero text jitter) */}
-      <div className="floating-mini-player-expanded liquid-glass-pill overflow-hidden flex items-center px-2.5 gap-2">
-        <div className="absolute top-0 left-5 right-5 h-[2px] bg-white/10 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-white/75 via-white to-sky-300 transition-all duration-300"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-
+      {/* 1. Expanded Floating Liquid Glass MiniPlayer (Xinggui circular conic progress ring + tactile swipe-to-skip) */}
+      <div
+        onPointerDown={handleMiniPointerDown}
+        onPointerMove={handleMiniPointerMove}
+        onPointerUp={handleMiniPointerUp}
+        onPointerCancel={handleMiniPointerCancel}
+        style={{ touchAction: 'none' }}
+        className="floating-mini-player-expanded liquid-glass-pill overflow-hidden flex items-center px-2.5 gap-2"
+      >
         <div
-          onClick={() => setFullPlayerOpen(true)}
+          onClick={() => {
+            if (miniSwipeRef.current.moved) {
+              miniSwipeRef.current.moved = false;
+              return;
+            }
+            setFullPlayerOpen(true);
+          }}
+          style={{
+            transform: miniDragX !== 0 ? `translate3d(${miniDragX.toFixed(1)}px, 0, 0)` : 'translate3d(0, 0, 0)',
+            transition: miniDragX !== 0 ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
           className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-[12px] overflow-hidden shrink-0 shadow-md border border-white/25">
-            <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
+          <div
+            className="xinggui-progress-ring w-[40px] h-[40px]"
+            style={{
+              background: `conic-gradient(var(--accent-xinggui, #ff886e) ${ringDeg}deg, rgba(255,255,255,0.16) 0deg)`,
+            }}
+          >
+            <div
+              className={`w-full h-full rounded-full overflow-hidden border-[1.5px] border-black/35 vinyl-spinning ${
+                isPlaying ? '' : 'vinyl-paused'
+              }`}
+            >
+              <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
+            </div>
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[12.5px] font-semibold text-white truncate leading-tight">{track.title}</div>
@@ -370,14 +456,38 @@ export const ScrollCollapsibleDock: React.FC<DockProps> = ({ hiddenByBatch }) =>
         </div>
       </div>
 
-      {/* 2. Compact Center MiniPlayer (fixed center width, pure GPU transform+opacity, zero text jitter) */}
-      <div className="floating-mini-player-compact liquid-glass-pill overflow-hidden flex items-center px-2.5 gap-2">
+      {/* 2. Compact Center MiniPlayer (Xinggui circular conic progress ring + swipe-to-skip) */}
+      <div
+        onPointerDown={handleMiniPointerDown}
+        onPointerUp={handleMiniPointerUp}
+        onPointerCancel={() => {
+          miniSwipeRef.current.active = false;
+        }}
+        className="floating-mini-player-compact liquid-glass-pill overflow-hidden flex items-center px-2.5 gap-2"
+      >
         <div
-          onClick={() => setFullPlayerOpen(true)}
+          onClick={() => {
+            if (miniSwipeRef.current.moved) {
+              miniSwipeRef.current.moved = false;
+              return;
+            }
+            setFullPlayerOpen(true);
+          }}
           className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-[12px] overflow-hidden shrink-0 shadow-md border border-white/25">
-            <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
+          <div
+            className="xinggui-progress-ring w-[38px] h-[38px]"
+            style={{
+              background: `conic-gradient(var(--accent-xinggui, #ff886e) ${ringDeg}deg, rgba(255,255,255,0.16) 0deg)`,
+            }}
+          >
+            <div
+              className={`w-full h-full rounded-full overflow-hidden border-[1.5px] border-black/35 vinyl-spinning ${
+                isPlaying ? '' : 'vinyl-paused'
+              }`}
+            >
+              <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} />
+            </div>
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[12.5px] font-semibold text-white truncate leading-tight">{track.title}</div>
@@ -444,9 +554,10 @@ export const ScrollCollapsibleDock: React.FC<DockProps> = ({ hiddenByBatch }) =>
                 type="button"
                 style={{
                   transform: tabScale,
+                  ...(isSelected ? { color: 'var(--accent-xinggui, #ff886e)' } : {}),
                 }}
                 className={`dock-tab-btn relative z-10 h-full flex flex-col items-center justify-center gap-0.5 whitespace-nowrap ${
-                  isSelected ? 'text-rose-400' : 'text-white/65'
+                  isSelected ? '' : 'text-white/65'
                 }`}
               >
                 {tab.icon}
@@ -460,7 +571,8 @@ export const ScrollCollapsibleDock: React.FC<DockProps> = ({ hiddenByBatch }) =>
         <button
           type="button"
           onClick={() => setDockCollapsed(false)}
-          className="floating-nav-orb liquid-glass-pill flex items-center justify-center text-rose-400 tap-spring-sm"
+          style={{ color: 'var(--accent-xinggui, #ff886e)' }}
+          className="floating-nav-orb liquid-glass-pill flex items-center justify-center tap-spring-sm"
           aria-label="展开导航栏"
         >
           {TABS[safeTabIdx].icon}

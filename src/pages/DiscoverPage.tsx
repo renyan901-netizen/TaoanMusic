@@ -286,6 +286,53 @@ export const DiscoverPage: React.FC = () => {
       {/* Sub-tab 1: Full Live Charts Directory grouped by Hot / Region / Genre / Global */}
       {subTab === 'charts' && (
         <div className="space-y-4">
+          {/* Xinggui Editorial Featured Chart Banner */}
+          {charts[0] && (
+            <div
+              onClick={() => openDetailOverlay('playlist', charts[0].id, `${PLATFORM_LABELS[platform]} · ${charts[0].title}`)}
+              className={`stage-dark-scope relative h-[146px] rounded-[22px] overflow-hidden p-5 flex flex-col justify-between cursor-pointer tap-spring shadow-[0_14px_34px_-12px_rgba(0,0,0,0.6)] border border-white/14 bg-gradient-to-br ${charts[0].gradient}`}
+            >
+              {charts[0].coverUrl && (
+                <img
+                  src={charts[0].coverUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 opacity-65 pointer-events-none"
+                />
+              )}
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(95deg, rgba(10,14,28,0.84) 0%, rgba(10,14,28,0.42) 60%, rgba(10,14,28,0.12) 100%)',
+                }}
+              />
+              <div className="relative z-10 flex items-center justify-between">
+                <span className="text-[10px] font-bold tracking-[0.18em] uppercase text-amber-200/90">
+                  ✦ {PLATFORM_LABELS[platform]} · FEATURED CHART
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md border border-white/15 text-[10px] text-white/85">
+                  {charts[0].subtitle || '实时更新'}
+                </span>
+              </div>
+              <div className="relative z-10 flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[21px] font-extrabold text-white tracking-tight leading-tight truncate">
+                    {charts[0].title}
+                  </div>
+                  <div className="text-[11.5px] text-white/75 mt-1 truncate">
+                    城市慢下来，戴上耳机听见此刻热潮
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-full bg-white text-slate-900 flex items-center justify-center shadow-lg shrink-0">
+                  <svg className="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Category Filter Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {CHART_CATEGORY_TABS.map((t) => {

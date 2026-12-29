@@ -15,6 +15,7 @@ export const LibraryHubPage: React.FC = () => {
   const {
     downloads,
     playlists,
+    history,
     localTracks,
     navidromeTracks,
     findTrackById,
@@ -184,7 +185,7 @@ export const LibraryHubPage: React.FC = () => {
 
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-[28px] font-bold tracking-tight text-white leading-none">资料库</h2>
+        <h2 className="text-[26px] font-bold tracking-tight text-white leading-none">资料库</h2>
         <div className="shrink-0 flex items-center gap-1.5">
           <button
             onClick={() => openSheet('newPlaylist')}
@@ -193,6 +194,87 @@ export const LibraryHubPage: React.FC = () => {
             + 新建歌单
           </button>
         </div>
+      </div>
+
+      {/* Xinggui 2x2 Quick Stat Tiles (最近播放 / 已下载 / 本地无损库 / Navidrome) */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => openSheet('fullHistory')}
+          className="p-3.5 rounded-[18px] liquid-glass text-left flex items-center gap-3 tap-spring-sm"
+        >
+          <span
+            className="w-9 h-9 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center shrink-0"
+            style={{ color: 'var(--accent-xinggui, #ff886e)' }}
+          >
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2" />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-white truncate">最近播放</div>
+            <div className="text-[11px] text-white/55 mt-0.5">{history.length} 首</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setDownloadsExpanded((v) => !v)}
+          className="p-3.5 rounded-[18px] liquid-glass text-left flex items-center gap-3 tap-spring-sm"
+        >
+          <span
+            className="w-9 h-9 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center shrink-0"
+            style={{ color: 'var(--accent-xinggui, #ff886e)' }}
+          >
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-white truncate">已下载</div>
+            <div className="text-[11px] text-white/55 mt-0.5">{completedDownloads.length} 首</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openSheet('localLib')}
+          className="p-3.5 rounded-[18px] liquid-glass text-left flex items-center gap-3 tap-spring-sm"
+        >
+          <span
+            className="w-9 h-9 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center shrink-0"
+            style={{ color: 'var(--accent-xinggui, #ff886e)' }}
+          >
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-white truncate">本地无损库</div>
+            <div className="text-[11px] text-white/55 mt-0.5">{localTracks.length} 首</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openSheet('navidrome')}
+          className="p-3.5 rounded-[18px] liquid-glass text-left flex items-center gap-3 tap-spring-sm"
+        >
+          <span
+            className="w-9 h-9 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center shrink-0"
+            style={{ color: 'var(--accent-xinggui, #ff886e)' }}
+          >
+            <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 14.899A7 7 0 1115.71 8h1.79a4.5 4.5 0 012.5 8.242M12 12v9m0 0l-3-3m3 3l3-3" />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-white truncate">Navidrome</div>
+            <div className="text-[11px] text-white/55 mt-0.5">
+              {navidrome.connected ? `${navidromeTracks.length} 首` : '未连接'}
+            </div>
+          </div>
+        </button>
       </div>
 
       {/* Organized Library Hub — Collapsible Drawers instead of Flat Clutter */}

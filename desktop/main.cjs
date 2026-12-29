@@ -15,8 +15,14 @@ const path = require('path');
 const fs = require('fs');
 const { Readable } = require('stream');
 
-const APP_TITLE = 'TaoanMusic';
+const APP_TITLE = 'Taoan';
 const ICON_PATH = path.join(__dirname, '..', 'public', 'app-icon.png');
+
+function sanitizeSafeFileName(rawName, fallback = 'track.mp3') {
+  const base = path.basename(String(rawName || fallback));
+  const cleaned = base.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : fallback;
+}
 
 let mainWindow = null;
 let lyricsWindow = null;
@@ -44,25 +50,25 @@ function sendMediaCommand(cmd) {
   }
 }
 
-function getDefaultMusicDir(subDir = 'TaoanMusic') {
-  const raw = String(subDir || 'TaoanMusic').trim();
+function getDefaultMusicDir(subDir = 'Taoan') {
+  const raw = String(subDir || 'Taoan').trim();
   if (/^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith('/')) {
     return raw.replace(/[<>\"|?*]/g, '').replace(/[\\/]+$/, '');
   }
-  const safeSub = raw.replace(/[<>:"|?*]/g, '').replace(/^\/+|\/+$/g, '') || 'TaoanMusic';
+  const safeSub = raw.replace(/[<>:"|?*]/g, '').replace(/^\/+|\/+$/g, '') || 'Taoan';
   return path.join(app.getPath('documents'), safeSub);
 }
 
 function createMainWindow() {
   mainWindow = new BrowserWindow({
-    width: 1260,
-    height: 820,
-    minWidth: 960,
-    minHeight: 640,
+    width: 1280,
+    height: 840,
+    minWidth: 980,
+    minHeight: 660,
     title: APP_TITLE,
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     frame: false,
-    backgroundColor: '#111216',
+    backgroundColor: '#0c1220',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -71,6 +77,14 @@ function createMainWindow() {
       webSecurity: false, // Allows loading remote album covers & streaming audio URLs seamlessly
       backgroundThrottling: false, // Keep audio playback & Listen Together alive when minimized to tray
     },
+  });
+
+  // Risk control: open external http(s) links in user's default browser instead of spawning Electron popups
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(String(url || ''))) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
   });
 
   mainWindow.once('ready-to-show', () => {
@@ -350,7 +364,7 @@ ipcMain.handle('desktop:download-stream', async (event, opts) => {
   const { url, dir, fileName, headers = {}, taskId } = opts || {};
   const targetDir = getDefaultMusicDir(dir);
   fs.mkdirSync(targetDir, { recursive: true });
-  const targetPath = path.join(targetDir, fileName);
+  const targetPath = path.join(targetDir, sanitizeSafeFileName(fileName, 'track.mp3'));
 
   const controller = new AbortController();
   let stallTimer = null;
@@ -412,7 +426,7 @@ ipcMain.handle('desktop:write-file', async (_event, opts) => {
   const { dir, fileName, base64, text } = opts || {};
   const targetDir = getDefaultMusicDir(dir);
   fs.mkdirSync(targetDir, { recursive: true });
-  const targetPath = path.join(targetDir, fileName);
+  const targetPath = path.join(targetDir, sanitizeSafeFileName(fileName, 'file.dat'));
   if (typeof text === 'string') {
     fs.writeFileSync(targetPath, text, 'utf8');
   } else if (typeof base64 === 'string') {

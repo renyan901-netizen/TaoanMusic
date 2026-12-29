@@ -14,6 +14,9 @@
   --radius-lg: 24px;
   --accent-rose: #fa2d48;
   --accent-blue: #007aff;
+  --accent-xinggui: #ff886e;
+  --xinggui-surface: rgba(24, 33, 52, 0.72);
+  --xinggui-line: rgba(162, 183, 222, 0.14);
   --spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --spring-sheet: cubic-bezier(0.19, 1, 0.22, 1);
@@ -129,6 +132,95 @@ html, body, #root {
   background: rgba(22, 24, 30, 0.84);
   border-color: rgba(255, 255, 255, 0.08);
 }
+
+/* Xinggui Signature Starlight Blue Theme */
+.theme-starlight-blue {
+  --accent-xinggui: #ff886e;
+  background-color: #0c1220 !important;
+}
+.theme-starlight-blue .music-list-group {
+  background: rgba(24, 33, 52, 0.84);
+  border: 0.5px solid rgba(162, 183, 222, 0.15);
+  box-shadow: 0 8px 26px -14px rgba(4, 10, 24, 0.6);
+}
+.theme-starlight-blue .liquid-glass {
+  background: rgba(25, 36, 55, 0.76);
+  border-color: rgba(162, 183, 222, 0.18);
+}
+.theme-pure-white {
+  --accent-xinggui: #c94832;
+}
+.theme-pure-black {
+  --accent-xinggui: #ff6681;
+}
+
+/* Xinggui Subtle Shooting-Star Comet Micro-Animation on Home Hero */
+@keyframes xingguiComet {
+  0% {
+    opacity: 0;
+    transform: rotate(-24deg) translate3d(18px, -8px, 0);
+  }
+  4% {
+    opacity: 0.9;
+  }
+  16%, 100% {
+    opacity: 0;
+    transform: rotate(-24deg) translate3d(-150px, 68px, 0);
+  }
+}
+.xinggui-comet {
+  position: absolute;
+  top: 16%;
+  left: 48%;
+  width: 68px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 245, 216, 0.95), transparent);
+  pointer-events: none;
+  opacity: 0;
+  animation: xingguiComet 7.5s 1.2s ease-out infinite;
+}
+.theme-pure-white .xinggui-comet {
+  display: none;
+}
+
+/* Xinggui Circular Conic-Gradient MiniPlayer Progress Ring */
+.xinggui-progress-ring {
+  border-radius: 9999px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+/* Taoan New Waveform Logo Launch Splash Animations */
+@keyframes taoanOrbitSpin {
+  from { transform: rotate(-35deg); }
+  to { transform: rotate(325deg); }
+}
+.taoan-splash-orbit {
+  animation: taoanOrbitSpin 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes taoanWaveDraw {
+  0% {
+    stroke-dashoffset: 48;
+    opacity: 0.25;
+  }
+  70% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+.taoan-wave-stroke {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: taoanWaveDraw 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.taoan-wave-1 { animation-delay: 40ms; }
+.taoan-wave-2 { animation-delay: 160ms; }
+.taoan-wave-3 { animation-delay: 280ms; }
 
 /* Lightweight frosted row for standalone cards (zero per-row backdrop-filter GPU stall) */
 .liquid-glass-row {
@@ -1565,7 +1657,22 @@ html, body, #root {
   to { transform: rotate(360deg); }
 }
 .vinyl-spinning { animation: spinVinyl 22s linear infinite; }
+.vinyl-disc-spin { animation: spinVinyl 15s linear infinite; will-change: transform; }
 .vinyl-paused { animation-play-state: paused; }
+
+@keyframes vinylLyricRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.vinyl-lyric-rise {
+  animation: vinylLyricRise 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 
 @keyframes eqBar {
   0%, 100% { height: 4px; }

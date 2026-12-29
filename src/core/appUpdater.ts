@@ -4,22 +4,28 @@ import { create } from 'zustand';
 import { APP_NAME, APP_VERSION } from './presets';
 import { unifiedHttp } from './httpClient';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { isDesktopMode } from '../desktop/desktopBridge';
 
 export interface RuntimeAppIdentity {
   name: string;
   version: string;
+  buildCode: number;
   channel: 'official' | 'beta';
   packageId: string;
 }
 
 const fallbackChannel: 'official' | 'beta' =
-  APP_NAME === 'TaoanMusic' || APP_NAME === 'TananMusic' || !APP_VERSION.toLowerCase().startsWith('t_')
+  APP_NAME === 'Taoan' ||
+  APP_NAME === 'TaoanMusic' ||
+  APP_NAME === 'TananMusic' ||
+  !APP_VERSION.toLowerCase().startsWith('t_')
     ? 'official'
     : 'beta';
 
 let runtimeIdentity: RuntimeAppIdentity = {
   name: APP_NAME,
   version: APP_VERSION,
+  buildCode: 0,
   channel: fallbackChannel,
   packageId: fallbackChannel === 'official' ? 'com.tananmusic.app' : 'com.tamusic.app',
 };
@@ -45,25 +51,29 @@ export function ensureRuntimeAppIdentity(): Promise<RuntimeAppIdentity> {
         const info = await CapApp.getInfo();
         const pkg = String(info?.id || '').trim();
         const ver = String(info?.version || '').trim();
+        const buildCode = Number(info?.build) || 0;
         if (pkg === 'com.tananmusic.app') {
           runtimeIdentity = {
-            name: 'TaoanMusic',
+            name: 'Taoan',
             version: ver || APP_VERSION,
+            buildCode,
             channel: 'official',
             packageId: pkg,
           };
         } else if (pkg === 'com.tamusic.app') {
           runtimeIdentity = {
-            name: 'TAMusic',
+            name: 'Taoan',
             version: ver || APP_VERSION,
+            buildCode,
             channel: 'beta',
             packageId: pkg,
           };
         } else if (ver) {
           const isBeta = ver.toLowerCase().startsWith('t_');
           runtimeIdentity = {
-            name: isBeta ? 'TAMusic' : 'TaoanMusic',
+            name: 'Taoan',
             version: ver,
+            buildCode,
             channel: isBeta ? 'beta' : 'official',
             packageId: pkg || runtimeIdentity.packageId,
           };
@@ -98,16 +108,18 @@ export interface UpdateManifest {
   official?: {
     android?: RemotePlatformRelease;
     ios?: RemotePlatformRelease;
+    windows?: RemotePlatformRelease;
   };
   beta?: {
     android?: RemotePlatformRelease;
     ios?: RemotePlatformRelease;
+    windows?: RemotePlatformRelease;
   };
 }
 
 export interface AppUpdateInfo extends RemotePlatformRelease {
   channel: 'official' | 'beta';
-  platform: 'android' | 'ios';
+  platform: 'android' | 'ios' | 'windows';
   currentVersion: string;
 }
 
@@ -115,7 +127,8 @@ export function getCurrentChannel(): 'official' | 'beta' {
   return runtimeIdentity.channel;
 }
 
-export function getCurrentPlatform(): 'android' | 'ios' {
+export function getCurrentPlatform(): 'android' | 'ios' | 'windows' {
+  if (isDesktopMode()) return 'windows';
   return Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
 }
 
@@ -124,20 +137,12 @@ function parseVersionNums(ver: string): number[] {
   return m ? m.map((n) => Number(n) || 0) : [0, 0, 0];
 }
 
-function deriveLocalVersionCode(ver: string): number {
-  const nums = parseVersionNums(ver);
-  return nums.length ? nums[nums.length - 1] : 0;
-}
-
 export function isRemoteNewer(
   remoteVersion: string,
   remoteCode: number | undefined,
-  localVersion: string
+  localVersion: string,
+  localBuildCode?: number
 ): boolean {
-  const localCode = deriveLocalVersionCode(localVersion);
-  if (typeof remoteCode === 'number' && remoteCode > 0 && localCode > 0) {
-    if (remoteCode !== localCode) return remoteCode > localCode;
-  }
   const r = parseVersionNums(remoteVersion);
   const l = parseVersionNums(localVersion);
   const len = Math.max(r.length, l.length);
@@ -145,6 +150,15 @@ export function isRemoteNewer(
     const rv = r[i] || 0;
     const lv = l[i] || 0;
     if (rv !== lv) return rv > lv;
+  }
+  // Only compare versionCode when we have the REAL native Android/iOS build number (never derive from patch digit!)
+  if (
+    typeof remoteCode === 'number' &&
+    remoteCode > 0 &&
+    typeof localBuildCode === 'number' &&
+    localBuildCode > 0
+  ) {
+    return remoteCode > localBuildCode;
   }
   return false;
 }
@@ -237,7 +251,12 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         return;
       }
 
-      const newer = isRemoteNewer(release.version, release.versionCode, currentVer);
+      const newer = isRemoteNewer(
+        release.version,
+        release.versionCode,
+        currentVer,
+        runtimeIdentity.buildCode
+      );
       if (!newer) {
         if (manual) showToast(`当前已是最新版本 (${currentVer})`);
         return;

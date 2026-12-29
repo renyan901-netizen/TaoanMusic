@@ -1099,6 +1099,7 @@ export const PlaylistCoverWallModal: React.FC<PlaylistCoverWallModalProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
+        onDragStart={(e) => e.preventDefault()}
         onWheel={handleWheel}
         onClick={() => {
           if (dragRef.current.moved || performance.now() - lastGestureEndAtRef.current < 260) return;

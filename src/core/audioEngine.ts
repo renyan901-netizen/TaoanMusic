@@ -65,6 +65,11 @@ class AudioEngine {
   private nextTrackCache = new Map<string, CachedResolvedAudio>();
   private preResolveTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Mid-stream silent stall watchdog (recovers CDN Range truncation / expired signed URL stalls)
+  private stallRecoveryCount = 0;
+  private stallProgressBaseline = -1;
+  private stallFrozenSince = 0;
+
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
@@ -90,7 +95,112 @@ class AudioEngine {
         }
         pState.showToast('定时关闭时间已到，已暂停播放');
       }
+      this.checkMidStreamStall(pState);
     }, 1000);
+  }
+
+  private checkMidStreamStall(pState: ReturnType<typeof usePlayerStore.getState>) {
+    if (
+      this.isDemoPlayback ||
+      this.isSwitching ||
+      this.isResolvingFallback ||
+      !pState.isPlaying ||
+      pState.isResolving ||
+      !this.audio.src ||
+      this.audio.paused ||
+      this.audio.ended ||
+      this.audio.seeking ||
+      this.currentSourceId === 'offline' ||
+      this.currentSourceId === 'local'
+    ) {
+      this.stallFrozenSince = 0;
+      return;
+    }
+
+    const nowPos = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+    if (Math.abs(nowPos - this.stallProgressBaseline) >= 0.15) {
+      this.stallProgressBaseline = nowPos;
+      this.stallFrozenSince = 0;
+      return;
+    }
+
+    const now = Date.now();
+    if (this.stallFrozenSince === 0) {
+      this.stallFrozenSince = now;
+      return;
+    }
+
+    // Frozen for >= 4.5s while supposedly playing -> trigger seamless mid-stream recovery
+    if (now - this.stallFrozenSince >= 4500) {
+      this.stallFrozenSince = 0;
+      void this.recoverMidStreamStall(nowPos);
+    }
+  }
+
+  private async recoverMidStreamStall(frozenPos: number) {
+    if (this.isResolvingFallback || this.isSwitching || this.isDemoPlayback) return;
+    const pStore = usePlayerStore.getState();
+    if (!pStore.isPlaying || pStore.isResolving) return;
+    const curTrack = pStore.getCurrentTrack();
+    if (!curTrack) return;
+
+    const dur =
+      Number.isFinite(this.audio.duration) && this.audio.duration > 1
+        ? this.audio.duration
+        : pStore.duration || curTrack.duration || 0;
+
+    // Case 1: Truncated audio tail within 3.5s of track end where WebView never fires 'ended'
+    if (frozenPos > 5 && dur > 15 && dur - frozenPos <= 3.5) {
+      this.intentionalPause = true;
+      this.clearAutoResumeTimer();
+      this.lastListenWallAt = 0;
+      this.handleTrackEnded();
+      return;
+    }
+
+    // Bound automatic recoveries per track so completely offline devices never loop infinitely
+    if (this.stallRecoveryCount >= 2) return;
+    this.stallRecoveryCount += 1;
+    const seq = this.playSeq;
+    this.isResolvingFallback = true;
+    pStore.showToast('检测到音频流中断，正在自动续传恢复...');
+
+    try {
+      const fresh = await resolveTrackAudio(curTrack, { forceFresh: true });
+      if (seq !== this.playSeq) return;
+      if (fresh?.url) {
+        this.currentSourceId = fresh.sourceId;
+        this.syncActiveLxSourceIfMatched(fresh.sourceId);
+        usePlayerStore.getState().updateTrackMetaById(curTrack.id, {
+          streamUrl: fresh.url,
+          quality: fresh.quality,
+          resolvedBy: fresh.sourceLabel,
+        });
+        const ok = await this.loadAndPlayUrl(fresh.url, frozenPos, seq);
+        if (ok && seq === this.playSeq) {
+          this.stallProgressBaseline = frozenPos;
+          this.stallFrozenSince = 0;
+          pStore.setIsPlaying(true);
+          pStore.showToast('音频流已自动续传恢复');
+          return;
+        }
+      }
+      // Fresh URL on current source also failed -> seamlessly fall back to next healthy source at frozenPos
+      if (seq === this.playSeq && useSourceStore.getState().autoFallback && this.failedSourceIds.length < 3) {
+        if (this.currentSourceId && !this.failedSourceIds.includes(this.currentSourceId)) {
+          this.failedSourceIds.push(this.currentSourceId);
+        }
+        this.isResolvingFallback = false;
+        await this.trySeamlessFallback(curTrack, seq, frozenPos, 0);
+        return;
+      }
+    } catch {
+      // ignore — finally resets flag
+    } finally {
+      if (seq === this.playSeq) {
+        this.isResolvingFallback = false;
+      }
+    }
   }
 
   public unlockForUserGesture() {
@@ -665,6 +775,18 @@ class AudioEngine {
           }
         });
       }, 15);
+    });
+
+    this.audio.addEventListener('stalled', () => {
+      if (this.isDemoPlayback || this.isSwitching || this.audio.paused) return;
+      if (this.stallFrozenSince === 0) {
+        this.stallFrozenSince = Date.now();
+        this.stallProgressBaseline = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      }
+    });
+
+    this.audio.addEventListener('playing', () => {
+      this.stallFrozenSince = 0;
     });
 
     this.audio.addEventListener('ended', () => {
@@ -1313,6 +1435,9 @@ class AudioEngine {
     this.failedSourceIds = [];
     this.currentSourceId = undefined;
     this.isResolvingFallback = false;
+    this.stallRecoveryCount = 0;
+    this.stallProgressBaseline = -1;
+    this.stallFrozenSince = 0;
     this.lastListenWallAt = 0;
     this.listenFracSec = 0;
     this.clearBarrierTimers();
@@ -1661,6 +1786,9 @@ class AudioEngine {
     const resumeAt = this.getPreciseCurrentTime();
     const wasPlaying = pStore.isPlaying;
     this.failedSourceIds = [];
+    this.stallRecoveryCount = 0;
+    this.stallProgressBaseline = -1;
+    this.stallFrozenSince = 0;
     pStore.setIsResolving(true);
     pStore.showToast(`正在匹配 ${targetQuality} 音源...`);
 
@@ -1753,6 +1881,9 @@ class AudioEngine {
     const resumeAt = preserveTime ? this.getPreciseCurrentTime() : 0;
     const wasPlaying = pStore.isPlaying;
     this.failedSourceIds = [];
+    this.stallRecoveryCount = 0;
+    this.stallProgressBaseline = -1;
+    this.stallFrozenSince = 0;
     pStore.setIsResolving(true);
 
     try {

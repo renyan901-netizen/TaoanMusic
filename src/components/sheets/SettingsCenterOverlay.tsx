@@ -48,7 +48,7 @@ export const SettingsCenterOverlay: React.FC<SettingsCenterOverlayProps> = ({
             onClick={() => openSettingsOverlay('sources')}
             className={`px-3.5 py-1.5 rounded-full transition ${
               settingsOverlay === 'sources'
-                ? 'bg-white/22 font-semibold text-white'
+                ? 'bg-white/22 font-semibold text-white shadow-sm'
                 : 'font-medium text-white/65'
             }`}
           >
@@ -58,11 +58,11 @@ export const SettingsCenterOverlay: React.FC<SettingsCenterOverlayProps> = ({
             onClick={() => openSettingsOverlay('lab')}
             className={`px-3.5 py-1.5 rounded-full transition ${
               settingsOverlay === 'lab'
-                ? 'bg-white/22 font-semibold text-white'
+                ? 'bg-white/22 font-semibold text-white shadow-sm'
                 : 'font-medium text-white/65'
             }`}
           >
-            外观设置
+            外观与壁纸
           </button>
         </div>
 

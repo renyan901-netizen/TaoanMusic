@@ -26,8 +26,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   setSelectedIds,
 }) => {
   const [bravaisMode, setBravaisMode] = useState(false);
+  const [heroIdx, setHeroIdx] = useState(0);
   const [platformMenuOpen, setPlatformMenuOpen] = useState(false);
   const platformMenuRef = useRef<HTMLDivElement | null>(null);
+  const heroSwipeRef = useRef<{ active: boolean; x: number; moved: boolean }>({ active: false, x: 0, moved: false });
 
   // Auto-collapse Home platform dropdown on outside tap OR any screen scroll
   useEffect(() => {
@@ -168,181 +170,216 @@ export const HomePage: React.FC<HomePageProps> = ({
     setLyricView(true);
   };
 
+  const openVinylStage = () => {
+    setFullPlayerOpen(true);
+    usePlayerStore.getState().setVinylStageOpen(true);
+  };
+
+  const rotateRecommendations = () => {
+    if (tracks.length <= 3) return;
+    setHomeTracks([...tracks.slice(3), ...tracks.slice(0, 3)]);
+    showToast('已为你换一批推荐曲目');
+  };
+
+  const heroTrack = tracks[heroIdx % Math.max(1, tracks.length)] || currentTrack;
+  const heroSlides = [
+    {
+      kicker: activePlatformLoggedIn ? 'DAILY MIX' : 'HOT TRENDING',
+      title: activePlatformLoggedIn ? '每日推荐' : '全网热歌飙升',
+      caption: activePlatformLoggedIn
+        ? `${activeAcc?.name || '网易云'} · 今天的旋律，刚好适合你`
+        : '免登录直接畅听 · 登录账号同步专属日推',
+      ctaLabel: '播放全部',
+      onTitleClick: () =>
+        activePlatformLoggedIn
+          ? openDetailOverlay('daily', 'daily', `${dailyArchiveDate} · 每日推荐`)
+          : openPlatformLogin(activePlatform),
+      onPlay: () => {
+        if (tracks[0]) void audioEngine.playTrack(tracks[0], tracks, true);
+      },
+      onShuffle: () => {
+        if (!tracks.length) return;
+        setPlayMode(2);
+        void audioEngine.playTrack(tracks[Math.floor(Math.random() * tracks.length)], tracks, true);
+      },
+    },
+    {
+      kicker: 'HEARTBEAT RADAR',
+      title: '私人雷达',
+      caption: '循着红心喜好，邂逅相似好歌',
+      ctaLabel: '开启心动',
+      onTitleClick: () => void triggerHeartbeat(),
+      onPlay: () => void triggerHeartbeat(),
+      onShuffle: () => void triggerHeartbeat(),
+    },
+    {
+      kicker: 'VINYL & FOLIA STAGE',
+      title: '沉浸声境舞台',
+      caption: '物理彩胶唱机 · 20+ 动效歌词舞台',
+      ctaLabel: '彩胶唱机',
+      onTitleClick: openVinylStage,
+      onPlay: openVinylStage,
+      onShuffle: openLyricStage,
+    },
+  ];
+  const activeHero = heroSlides[heroIdx] || heroSlides[0];
+
   return (
-    <section className="page-enter space-y-4 pt-1">
-      {/* Header + AI Theme Button */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-[28px] font-bold tracking-tight text-white leading-none">现在就听</h2>
-        <button
-          onClick={() => openSheet('aiTheme')}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full liquid-glass text-[11px] leading-none font-medium text-white/85 whitespace-nowrap shrink-0 tap-spring-sm"
-        >
-          <span>外观 · {aiTheme?.name || '随封面'}</span>
-        </button>
-      </div>
-
-      {/* Editorial Feature Cards Row (strictly respects current selected platform login state) */}
-      <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4">
-        {activePlatformLoggedIn ? (
-          <>
+    <section className="page-enter space-y-5 pt-0.5">
+      {/* Xinggui Editorial Full-Bleed Hero Carousel (Swipable Daily Mix / Radar / Vinyl Stage) */}
+      <div
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement)?.closest('button')) return;
+          heroSwipeRef.current = { active: true, x: e.clientX, moved: false };
+        }}
+        onPointerUp={(e) => {
+          if (!heroSwipeRef.current.active) return;
+          heroSwipeRef.current.active = false;
+          const dx = e.clientX - heroSwipeRef.current.x;
+          if (Math.abs(dx) > 36) {
+            heroSwipeRef.current.moved = true;
+            setHeroIdx((prev) => (prev + (dx < 0 ? 1 : -1) + heroSlides.length) % heroSlides.length);
+          }
+        }}
+        onPointerCancel={() => {
+          heroSwipeRef.current.active = false;
+        }}
+        className="stage-dark-scope relative rounded-[26px] overflow-hidden min-h-[208px] p-5 flex flex-col justify-between shadow-[0_18px_44px_-16px_rgba(3,8,22,0.72)] border border-white/14 select-none"
+      >
+        {/* Atmospheric Real-Cover Backdrop + Fog + Subtle Shooting Star */}
+        <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none">
+          {heroTrack?.coverUrl ? (
+            <img
+              src={heroTrack.coverUrl}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover scale-110 transition-opacity duration-500"
+            />
+          ) : (
             <div
-              onClick={() => openDetailOverlay('daily', 'daily', `${dailyArchiveDate} · 每日推荐`)}
-              className={`shrink-0 w-[212px] h-[136px] rounded-[22px] liquid-glass p-4 flex flex-col justify-between overflow-hidden tap-spring relative ${
-                tracks[0]?.coverUrl ? 'stage-dark-scope' : ''
-              }`}
-            >
-              {tracks[0]?.coverUrl && (
-                <>
-                  <img
-                    src={tracks[0].coverUrl}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-cover scale-125 blur-xl opacity-35 pointer-events-none"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/35 to-black/15 pointer-events-none" />
-                </>
-              )}
-              <div className="flex items-center justify-between relative z-10">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openSheet('dailyArchive');
-                  }}
-                  className="px-2.5 py-1 rounded-full bg-black/25 border border-white/15 text-[10.5px] font-medium text-white/90 flex items-center gap-1 backdrop-blur-md"
-                >
-                  <span>{dailyArchiveDate}</span>
-                  <svg className="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (tracks[0]) void audioEngine.playTrack(tracks[0], tracks, true);
-                  }}
-                  className="w-8 h-8 rounded-full bg-rose-500/90 flex items-center justify-center shadow-md tap-spring-sm"
-                  aria-label="立即播放日推"
-                >
-                  <svg className="w-3.5 h-3.5 text-white translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                </button>
-              </div>
-              <div className="relative z-10 flex items-end justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[16px] font-bold tracking-tight leading-snug text-white">每日推荐</div>
-                  <div className="text-[11px] text-white/65 mt-0.5 truncate">{activeAcc?.name || '网易云'} · 口味定制</div>
-                </div>
-                {tracks[0]?.coverUrl && (
-                  <img
-                    src={tracks[0].coverUrl}
-                    alt=""
-                    className="w-9 h-9 rounded-lg object-cover border border-white/20 shadow-md shrink-0"
-                  />
-                )}
-              </div>
-            </div>
+              className="w-full h-full"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 78% 34%, rgba(255,136,110,0.42) 0%, transparent 55%), linear-gradient(135deg, #1b3152 0%, #0d1628 100%)',
+              }}
+            />
+          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(6,12,26,0.32) 0%, rgba(8,14,28,0.45) 45%, rgba(8,13,24,0.88) 100%), linear-gradient(90deg, rgba(8,13,26,0.84) 0%, rgba(8,13,26,0.28) 72%, transparent 100%)',
+            }}
+          />
+          <div className="xinggui-comet" />
+        </div>
 
-            <div
-              onClick={triggerHeartbeat}
-              className="shrink-0 w-[176px] h-[136px] rounded-[22px] liquid-glass p-4 flex flex-col justify-between overflow-hidden tap-spring relative"
+        {/* Top Row: Kicker + Daily Archive / Login quick pill */}
+        <div className="flex items-center justify-between gap-2 relative z-10">
+          <span
+            className="text-[10px] font-bold tracking-[0.2em] uppercase"
+            style={{ color: '#ffbc91' }}
+          >
+            ✦ {activeHero.kicker}
+          </span>
+          {heroIdx === 0 && activePlatformLoggedIn ? (
+            <button
+              type="button"
+              onClick={() => openSheet('dailyArchive')}
+              className="px-2.5 py-1 rounded-full bg-black/32 backdrop-blur-md border border-white/18 text-[10.5px] font-medium text-white/90 flex items-center gap-1 tap-spring-sm"
             >
-              {/* Subtle architectural vinyl rings */}
-              <svg
-                className="absolute -right-7 -bottom-7 w-32 h-32 text-rose-400/15 pointer-events-none"
-                viewBox="0 0 100 100"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-              >
-                <circle cx="50" cy="50" r="44" />
-                <circle cx="50" cy="50" r="32" />
-                <circle cx="50" cy="50" r="20" />
-                <circle cx="50" cy="50" r="7" fill="currentColor" />
+              <span>{dailyArchiveDate}</span>
+              <svg className="w-3 h-3 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M6 9l6 6 6-6" />
               </svg>
-              <div className="flex items-center justify-between relative z-10">
-                <span className="px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-400/25 text-[10.5px] font-semibold text-rose-300">
-                  心动模式
-                </span>
-                <svg className="w-4 h-4 text-rose-400" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                </svg>
-              </div>
-              <div className="relative z-10">
-                <div className="text-[16px] font-bold tracking-tight">私人雷达</div>
-                <div className="text-[11px] text-white/60 mt-0.5">探索相似好歌</div>
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            <div
+            </button>
+          ) : heroIdx === 0 && !activePlatformLoggedIn ? (
+            <button
+              type="button"
               onClick={() => openPlatformLogin(activePlatform)}
-              className="shrink-0 w-[208px] h-[132px] rounded-[22px] liquid-glass p-4 flex flex-col justify-between overflow-hidden tap-spring relative"
+              className="px-2.5 py-1 rounded-full bg-black/32 backdrop-blur-md border border-white/18 text-[10.5px] font-semibold text-amber-200 tap-spring-sm"
             >
-              <div className="flex items-center justify-between relative z-10">
-                <span className="px-2.5 py-1 rounded-full bg-white/12 border border-white/15 text-[10.5px] font-medium text-white/85">
-                  {loggedIn ? `${activeAcc?.name || '当前平台'} 未登录` : '账号同步'}
-                </span>
-                <span className="text-[11px] font-semibold text-rose-300">去登录 →</span>
-              </div>
-              <div className="relative z-10">
-                <div className="text-[16px] font-bold tracking-tight leading-snug">
-                  {loggedIn ? `登录${activeAcc?.name || ''}` : '同步你的歌单与日推'}
-                </div>
-                <div className="text-[11px] text-white/60 mt-0.5">
-                  {loggedIn ? '登录后获取该平台每日推荐' : '支持网易云 / QQ / 酷狗'}
-                </div>
-              </div>
-            </div>
-
-            <div
-              onClick={() => tracks[0] && void audioEngine.playTrack(tracks[0], tracks, true)}
-              className="shrink-0 w-[176px] h-[132px] rounded-[22px] liquid-glass p-4 flex flex-col justify-between overflow-hidden tap-spring relative"
+              {loggedIn ? `登录${activeAcc?.name || ''}` : '去登录同步 →'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openSheet('aiTheme')}
+              className="px-2.5 py-1 rounded-full bg-black/32 backdrop-blur-md border border-white/18 text-[10.5px] font-medium text-white/85 tap-spring-sm"
             >
-              <div className="flex items-center justify-between relative z-10">
-                <span className="px-2.5 py-1 rounded-full bg-white/12 border border-white/15 text-[10.5px] font-medium text-white/85">
-                  热门榜单
-                </span>
-                <div className="w-8 h-8 rounded-full bg-rose-500/90 flex items-center justify-center shadow-sm">
-                  <svg className="w-3.5 h-3.5 text-white translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                </div>
-              </div>
-              <div className="relative z-10">
-                <div className="text-[16px] font-bold tracking-tight">全网热歌飙升</div>
-                <div className="text-[11px] text-white/60 mt-0.5">免登录直接畅听</div>
-              </div>
-            </div>
-          </>
-        )}
+              {aiTheme?.name || '星夜蓝'}
+            </button>
+          )}
+        </div>
 
-        <div
-          onClick={openLyricStage}
-          className="shrink-0 w-[172px] h-[132px] rounded-[22px] liquid-glass p-4 flex flex-col justify-between overflow-hidden tap-spring relative"
-        >
-          <div className="flex items-center justify-between relative z-10">
-            <span className="px-2.5 py-1 rounded-full bg-white/12 border border-white/15 text-[10.5px] font-medium text-white/85">
-              沉浸视觉
-            </span>
-            <svg className="w-4 h-4 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z" />
-            </svg>
+        {/* Bottom Editorial Title + CTA Row */}
+        <div className="relative z-10 mt-6 space-y-2.5">
+          <div onClick={activeHero.onTitleClick} className="cursor-pointer">
+            <h1 className="text-[28px] font-extrabold tracking-tight text-white leading-tight drop-shadow-sm">
+              {activeHero.title}
+            </h1>
+            <p className="text-[12px] text-white/78 mt-1 tracking-wide">{activeHero.caption}</p>
           </div>
-          <div className="relative z-10">
-            <div className="text-[16px] font-bold tracking-tight">全屏歌词舞台</div>
-            <div className="text-[11px] text-white/60 mt-0.5">19 款动态艺术歌词</div>
+
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={activeHero.onPlay}
+                className="px-4 py-2 rounded-full bg-white text-slate-900 text-[12.5px] font-bold flex items-center gap-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.35)] tap-spring-sm"
+              >
+                <svg className="w-3.5 h-3.5 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <span>{activeHero.ctaLabel}</span>
+              </button>
+              <button
+                type="button"
+                onClick={activeHero.onShuffle}
+                aria-label={heroIdx === 2 ? '进入歌词舞台' : '随机播放'}
+                title={heroIdx === 2 ? '进入全屏歌词舞台' : '随机播放'}
+                className="w-9 h-9 rounded-full bg-black/32 backdrop-blur-md border border-white/22 text-white flex items-center justify-center tap-spring-sm"
+              >
+                {heroIdx === 2 ? (
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.9 4.8L19 9.5l-4.2 3.1 1.4 5-4.2-2.9-4.2 2.9 1.4-5L5 9.5l5.1-1.7L12 3z" />
+                  </svg>
+                ) : (
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M18 14l4 4-4 4M18 2l4 4-4 4M2 18h2a4 4 0 003.3-1.7l5.4-8.6A4 4 0 0116 6h6M2 6h2a4 4 0 013.6 2.2M22 18h-6a4 4 0 01-3.3-1.8l-.4-.4" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            {/* Slide Indicator Dots */}
+            <div className="flex items-center gap-1.5">
+              {heroSlides.map((sl, idx) => (
+                <button
+                  key={sl.kicker}
+                  type="button"
+                  onClick={() => setHeroIdx(idx)}
+                  aria-label={sl.title}
+                  className="py-1.5 px-0.5 flex items-center"
+                >
+                  <span
+                    className={`h-[5px] rounded-full transition-all duration-300 ${
+                      idx === heroIdx ? 'w-5 bg-white' : 'w-[5px] bg-white/45'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 我的歌单（按当前单一登录平台隔离同步，支持在线切换，不合并） */}
+      {/* 我的歌单（星轨横向磁吸封面轨 · 单平台独立生效） */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1 gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <h3 className="text-[15px] font-semibold text-white/95 shrink-0">我的歌单</h3>
-            <span className="text-[10px] text-white/50 truncate">单平台独立生效</span>
+            <h3 className="text-[17px] font-bold tracking-tight text-white/95 shrink-0">我的歌单</h3>
+            <span className="text-[10.5px] text-white/45 truncate">单平台独立同步</span>
           </div>
           <div ref={platformMenuRef} className="relative shrink-0 z-30">
             <button
@@ -410,20 +447,24 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {activeAcc?.loggedIn ? (
           activePlatformPlaylists.length > 0 ? (
-            <div className="flex gap-2.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
+            <div
+              style={{ scrollSnapType: 'x proximity' }}
+              className="flex gap-3 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1"
+            >
               {activePlatformPlaylists.map((pl, idx) => (
                 <div
                   key={pl.id}
                   onClick={() => openDetailOverlay('playlist', pl.id, pl.title)}
-                  className="shrink-0 w-[116px] p-2 rounded-[22px] liquid-glass-row tap-spring"
+                  style={{ scrollSnapAlign: 'start' }}
+                  className="shrink-0 w-[108px] tap-spring cursor-pointer"
                 >
-                  <div className="w-full aspect-square rounded-[15px] overflow-hidden border border-white/20 mb-2 relative">
+                  <div className="w-full aspect-square rounded-[15px] overflow-hidden border border-white/14 shadow-[0_10px_22px_-10px_rgba(0,0,0,0.6)] mb-2 relative">
                     <ArtCover colors={pl.colors} coverUrl={pl.coverUrl} seed={idx + 7} />
-                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/55 backdrop-blur text-[8.5px] font-semibold text-white/90">
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-[9px] font-semibold text-white/95">
                       {pl.tags[1] || pl.tags[0]}
                     </span>
                   </div>
-                  <div className="text-[11.5px] font-semibold text-white truncate">{pl.title}</div>
+                  <div className="text-[12px] font-semibold text-white/92 truncate px-0.5">{pl.title}</div>
                 </div>
               ))}
             </div>
@@ -470,15 +511,26 @@ export const HomePage: React.FC<HomePageProps> = ({
         )}
       </div>
 
-      {/* Tracks Header: List / Bravais Hex + Batch Mode */}
+      {/* Tracks Header: Xinggui Clean Section Header + Shuffle + List/Hex + Batch */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            <h3 className="text-[15px] font-semibold text-white/95 truncate">
+            <h3 className="text-[17px] font-bold tracking-tight text-white/95 truncate">
               {loggedIn ? '为你推荐' : '全网热歌广场'}
             </h3>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={rotateRecommendations}
+              className="w-7 h-7 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-white/75 flex items-center justify-center tap-spring-sm"
+              aria-label="换一批"
+              title="换一批"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 12a9 9 0 019-9 9.75 9.75 0 016.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 01-9 9 9.75 9.75 0 01-6.74-2.74L3 16M8 16H3v5" />
+              </svg>
+            </button>
             <button
               onClick={toggleBatch}
               className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium tap-spring-sm shrink-0 transition ${

@@ -56,6 +56,7 @@ import {
   type ManualBatchProbeSnapshot,
 } from '../core/sourceProbe';
 import { APP_NAME, APP_VERSION, formatTime } from '../core/presets';
+import { TV_VINYL_MATERIALS, TvColoredVinylView } from './TvColoredVinylView';
 import type { MixedPlaylist, UnifiedTrack } from '../types/music';
 import type { OfficialPlatformId } from '../types/source';
 
@@ -292,7 +293,21 @@ export const TvApp: React.FC = () => {
 
   // Sub-views
   const [lyricsOpen, setLyricsOpen] = useState(false);
-  const [lyricsBarIdx, setLyricsBarIdx] = useState(1); // 0:prev 1:play 2:next 3:-0.5s 4:+0.5s 5:searchLyrics
+  const [tvStageStyle, setTvStageStyle] = useState<'vinyl' | 'classic'>(() => {
+    try {
+      const saved = localStorage.getItem('tamusic_tv_stage_style_v1');
+      if (saved === 'classic' || saved === 'vinyl') return saved;
+    } catch {}
+    return 'vinyl';
+  });
+  const [vinylMaterialIdx, setVinylMaterialIdx] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem('tamusic_tv_vinyl_mat_v1') || '0');
+      if (Number.isFinite(n) && n >= 0) return n % TV_VINYL_MATERIALS.length;
+    } catch {}
+    return 0;
+  });
+  const [lyricsBarIdx, setLyricsBarIdx] = useState(1); // Classic: 0..6 | Vinyl: 0..7
   const [lyricOffsetSec, setLyricOffsetSec] = useState(0);
   const [lyricModalOpen, setLyricModalOpen] = useState(false);
   const [lyricModalIdx, setLyricModalIdx] = useState(0);
@@ -994,6 +1009,8 @@ export const TvApp: React.FC = () => {
     contentCount,
     lyricsOpen,
     lyricsBarIdx,
+    tvStageStyle,
+    vinylMaterialIdx,
     lyricModalOpen,
     lyricModalIdx,
     lyricSearchQuery,
@@ -1020,6 +1037,8 @@ export const TvApp: React.FC = () => {
     contentCount,
     lyricsOpen,
     lyricsBarIdx,
+    tvStageStyle,
+    vinylMaterialIdx,
     lyricModalOpen,
     lyricModalIdx,
     lyricSearchQuery,
@@ -1126,17 +1145,40 @@ export const TvApp: React.FC = () => {
         return;
       }
 
-      // Fullscreen Lyrics open: 0=Prev, 1=Play/Pause, 2=Next, 3=慢0.5s, 4=快0.5s, 5=搜改歌词
+      // Fullscreen Stage open:
+      // Vinyl mode:   0=Prev, 1=Play/Pause, 2=Next, 3=换彩胶, 4=慢0.5s, 5=快0.5s, 6=搜改歌词, 7=切经典歌词
+      // Classic mode: 0=Prev, 1=Play/Pause, 2=Next, 3=慢0.5s, 4=快0.5s, 5=搜改歌词, 6=切彩胶模式
       if (st.lyricsOpen) {
+        const isVinyl = st.tvStageStyle === 'vinyl';
+        const maxBarIdx = isVinyl ? 7 : 6;
         if (key === 'ArrowLeft') setLyricsBarIdx((i) => Math.max(0, i - 1));
-        else if (key === 'ArrowRight') setLyricsBarIdx((i) => Math.min(5, i + 1));
+        else if (key === 'ArrowRight') setLyricsBarIdx((i) => Math.min(maxBarIdx, i + 1));
         else if (key === 'Enter') {
           if (st.lyricsBarIdx === 0) void audioEngine.prev();
           else if (st.lyricsBarIdx === 1) void audioEngine.togglePlay();
           else if (st.lyricsBarIdx === 2) void audioEngine.next();
-          else if (st.lyricsBarIdx === 3) adjustLyricOffset(-0.5);
-          else if (st.lyricsBarIdx === 4) adjustLyricOffset(0.5);
-          else if (st.lyricsBarIdx === 5) openLyricSearchModal();
+          else if (isVinyl && st.lyricsBarIdx === 3) {
+            const nextMat = (st.vinylMaterialIdx + 1) % TV_VINYL_MATERIALS.length;
+            setVinylMaterialIdx(nextMat);
+            try {
+              localStorage.setItem('tamusic_tv_vinyl_mat_v1', String(nextMat));
+            } catch {}
+            showToast(`彩胶材质：${TV_VINYL_MATERIALS[nextMat].label}`);
+          } else if ((isVinyl && st.lyricsBarIdx === 4) || (!isVinyl && st.lyricsBarIdx === 3)) {
+            adjustLyricOffset(-0.5);
+          } else if ((isVinyl && st.lyricsBarIdx === 5) || (!isVinyl && st.lyricsBarIdx === 4)) {
+            adjustLyricOffset(0.5);
+          } else if ((isVinyl && st.lyricsBarIdx === 6) || (!isVinyl && st.lyricsBarIdx === 5)) {
+            openLyricSearchModal();
+          } else if ((isVinyl && st.lyricsBarIdx === 7) || (!isVinyl && st.lyricsBarIdx === 6)) {
+            const nextStyle = isVinyl ? 'classic' : 'vinyl';
+            setTvStageStyle(nextStyle);
+            setLyricsBarIdx(1);
+            try {
+              localStorage.setItem('tamusic_tv_stage_style_v1', nextStyle);
+            } catch {}
+            showToast(nextStyle === 'vinyl' ? '已切换彩胶唱片机模式' : '已切换经典歌词模式');
+          }
         } else if (key === 'Escape' || key === 'Back') {
           setLyricsOpen(false);
         }
@@ -1175,7 +1217,7 @@ export const TvApp: React.FC = () => {
         } else if (key === 'ArrowLeft') {
           setPlayerIdx((p) => Math.max(0, p - 1));
         } else if (key === 'ArrowRight') {
-          setPlayerIdx((p) => Math.min(4, p + 1));
+          setPlayerIdx((p) => Math.min(5, p + 1));
         } else if (key === 'Enter') {
           if (st.playerIdx === 0) setLyricsOpen(true);
           else if (st.playerIdx === 1) void audioEngine.prev();
@@ -1183,6 +1225,13 @@ export const TvApp: React.FC = () => {
           else if (st.playerIdx === 3) void audioEngine.next();
           else if (st.playerIdx === 4) {
             cyclePlayMode();
+          } else if (st.playerIdx === 5) {
+            setTvStageStyle('vinyl');
+            setLyricsBarIdx(1);
+            try {
+              localStorage.setItem('tamusic_tv_stage_style_v1', 'vinyl');
+            } catch {}
+            setLyricsOpen(true);
           }
         }
         return;
@@ -2500,18 +2549,81 @@ export const TvApp: React.FC = () => {
             >
               {playMode === 1 ? <Repeat1 size={18} /> : playMode === 2 ? <Shuffle size={18} /> : <Repeat size={18} />}
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTvStageStyle('vinyl');
+                setLyricsBarIdx(1);
+                try {
+                  localStorage.setItem('tamusic_tv_stage_style_v1', 'vinyl');
+                } catch {}
+                setLyricsOpen(true);
+              }}
+              style={{
+                height: 40,
+                padding: '0 14px',
+                borderRadius: 99,
+                border: '1px solid #fecdd3',
+                backgroundColor: '#fff1f2',
+                color: '#be123c',
+                fontSize: 13,
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                ...focusBox(zone === 'player' && playerIdx === 5),
+              }}
+            >
+              <Disc3 size={16} style={{ marginRight: 5 }} />
+              彩胶
+            </button>
           </div>
 
           <TvBottomProgress />
         </div>
 
-        <div style={{ width: 120, textAlign: 'right', fontSize: 12, color: '#64748b' }}>
-          选中封面进歌词
+        <div style={{ width: 132, textAlign: 'right', fontSize: 12, color: '#64748b' }}>
+          选中封面 / 彩胶进舞台
         </div>
       </footer>
 
+      {/* Fullscreen Colored Vinyl Turntable View (Chrome-66 safe, 60fps on TV/Projector) */}
+      {lyricsOpen && tvStageStyle === 'vinyl' && (
+        <TvColoredVinylView
+          track={currentTrack}
+          isPlaying={isPlaying}
+          lyrics={lyrics}
+          lyricOffsetSec={lyricOffsetSec}
+          materialIdx={vinylMaterialIdx}
+          barIdx={lyricsBarIdx}
+          onPrev={() => void audioEngine.prev()}
+          onTogglePlay={() => void audioEngine.togglePlay()}
+          onNext={() => void audioEngine.next()}
+          onCycleMaterial={() => {
+            const nextMat = (vinylMaterialIdx + 1) % TV_VINYL_MATERIALS.length;
+            setVinylMaterialIdx(nextMat);
+            try {
+              localStorage.setItem('tamusic_tv_vinyl_mat_v1', String(nextMat));
+            } catch {}
+            showToast(`彩胶材质：${TV_VINYL_MATERIALS[nextMat].label}`);
+          }}
+          onAdjustOffset={adjustLyricOffset}
+          onOpenLyricSearch={openLyricSearchModal}
+          onSwitchClassic={() => {
+            setTvStageStyle('classic');
+            setLyricsBarIdx(1);
+            try {
+              localStorage.setItem('tamusic_tv_stage_style_v1', 'classic');
+            } catch {}
+            showToast('已切换经典歌词模式');
+          }}
+        />
+      )}
+
       {/* Fullscreen Clean Lyrics View (Pure DOM, 60fps on WebView 66) */}
-      {lyricsOpen && (
+      {lyricsOpen && tvStageStyle === 'classic' && (
         <div
           style={{
             position: 'fixed',
@@ -2648,6 +2760,30 @@ export const TvApp: React.FC = () => {
                 }}
               >
                 搜改歌词
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTvStageStyle('vinyl');
+                  setLyricsBarIdx(1);
+                  try {
+                    localStorage.setItem('tamusic_tv_stage_style_v1', 'vinyl');
+                  } catch {}
+                  showToast('已切换彩胶唱片机模式');
+                }}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  border: '1px solid #fecdd3',
+                  backgroundColor: '#fff1f2',
+                  color: '#be123c',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  ...focusBox(lyricsBarIdx === 6),
+                }}
+              >
+                彩胶模式
               </button>
             </div>
 

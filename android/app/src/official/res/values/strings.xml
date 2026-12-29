@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">TaoanMusic</string>
-    <string name="title_activity_main">TaoanMusic</string>
+    <string name="app_name">Taoan</string>
+    <string name="title_activity_main">Taoan</string>
     <string name="package_name">com.tananmusic.app</string>
     <string name="custom_url_scheme">com.tananmusic.app</string>
 </resources>

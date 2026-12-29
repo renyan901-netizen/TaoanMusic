@@ -103,6 +103,7 @@ interface PlayerState {
   dockCollapsed: boolean;
   isFullPlayerOpen: boolean;
   isLyricView: boolean;
+  vinylStageOpen: boolean;
   lyricStyle: LyricStyle;
   lyricFontSize: number;
   stageZen: boolean;
@@ -145,6 +146,7 @@ interface PlayerState {
   setDockCollapsed: (collapsed: boolean) => void;
   setFullPlayerOpen: (open: boolean) => void;
   setLyricView: (isLyric: boolean) => void;
+  setVinylStageOpen: (open: boolean) => void;
   setLyricStyle: (style: LyricStyle) => void;
   adjustLyricFontSize: (delta: number) => number;
   setStageZen: (zen: boolean) => void;
@@ -190,6 +192,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   dockCollapsed: false,
   isFullPlayerOpen: false,
   isLyricView: false,
+  vinylStageOpen: false,
   lyricStyle: 'floating',
   lyricFontSize: 18,
   stageZen: false,
@@ -379,7 +382,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       stageZen: isFullPlayerOpen ? s.stageZen : false,
       stageLandscape: isFullPlayerOpen ? s.stageLandscape : false,
     })),
-  setLyricView: (isLyricView) => set({ isLyricView }),
+  setLyricView: (isLyricView) =>
+    set((s) => ({
+      isLyricView,
+      vinylStageOpen: isLyricView ? false : s.vinylStageOpen,
+    })),
+  setVinylStageOpen: (vinylStageOpen) =>
+    set((s) => ({
+      vinylStageOpen,
+      isLyricView: vinylStageOpen ? false : s.isLyricView,
+      stageZen: vinylStageOpen ? false : s.stageZen,
+    })),
   setLyricStyle: (lyricStyle) => {
     set({ lyricStyle });
     savePlayerSession(get(), true);

@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   UnifiedTrack,
   MixedPlaylist,
   FavoriteArtist,
@@ -7,11 +7,16 @@
 } from '../types/music';
 import type { PlatformAccount, LxSourceScript } from '../types/source';
 
-export const APP_NAME = (import.meta.env.VITE_APP_NAME as string) || 'TaoanMusic';
-export const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string) || 'V0.0.146';
+export const APP_NAME = (import.meta.env.VITE_APP_NAME as string) || 'Taoan';
+export const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string) || 'V1.0.2';
 
 export const WALLPAPER_PRESETS = [
   { id: 'aurora', name: '柔光漫染', css: 'radial-gradient(circle at 24% 20%, #2b2d38, #111216 74%)' },
+  {
+    id: 'starlight',
+    name: '星轨夜空',
+    css: 'radial-gradient(ellipse at 77% 32%, rgba(86, 46, 53, 0.42) 0%, transparent 48%), radial-gradient(ellipse at 18% 36%, rgba(28, 64, 106, 0.56) 0%, transparent 60%), linear-gradient(145deg, #131f32 0%, #080c16 100%)',
+  },
   { id: 'glacier', name: '峡湾雾灰', css: 'linear-gradient(155deg, #0f161b 0%, #1c313a 42%, #2b4a54 76%, #4a6b73 100%)' },
   { id: 'kyoto', name: '京都暮雨', css: 'linear-gradient(160deg, #1b151e 0%, #3d2433 44%, #6e3a42 78%, #915b49 100%)' },
   {
@@ -23,9 +28,10 @@ export const WALLPAPER_PRESETS = [
 ] as const;
 
 export const AI_THEMES = [
-  { id: 'studio_dark', name: '松烟深灰', desc: '默认 · 温润炭灰录音室质感，克制耐看', colors: ['#282b36', '#332b29', '#1d2730'] as [string, string, string] },
-  { id: 'pure_white', name: '暖白纸感', desc: '画廊米白纸色 · 柔和护眼不刺眼', colors: ['#f3f1ec', '#eae5dc', '#e1dbd0'] as [string, string, string] },
-  { id: 'pure_black', name: '黑胶暗夜', desc: '哑光炭黑层次 · 深邃省电不死黑', colors: ['#181a21', '#0c0d10', '#090a0d'] as [string, string, string] },
+  { id: 'starlight_blue', name: '星夜蓝', desc: '星轨推荐 · 深邃星夜蓝配暖珊瑚星光', colors: ['#182842', '#3d2633', '#0c1220'] as [string, string, string] },
+  { id: 'studio_dark', name: '松烟深灰', desc: '温润炭灰录音室质感，克制耐看', colors: ['#282b36', '#332b29', '#1d2730'] as [string, string, string] },
+  { id: 'pure_white', name: '暖白纸感', desc: '画廊米白纸色 · 柔和护眼不刺眼', colors: ['#f8f5ef', '#eee8dd', '#e3dbce'] as [string, string, string] },
+  { id: 'pure_black', name: '黑胶暗夜', desc: '哑光炭黑层次 · 深邃省电不死黑', colors: ['#181a21', '#0c0d10', '#060607'] as [string, string, string] },
   { id: 'auto', name: '随封面漫染', desc: '柔和提取当前专辑封面色调', colors: null as [string, string, string] | null },
 ];
 

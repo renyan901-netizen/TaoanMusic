@@ -17,13 +17,16 @@ export const UpdateModal: React.FC = () => {
   if (!open || !info) return null;
 
   const isIos = info.platform === 'ios';
+  const isWindows = info.platform === 'windows';
   const channelLabel = info.channel === 'official' ? '正式版' : '测试版';
-  const platformLabel = isIos ? 'iOS IPA' : 'Android APK';
+  const platformLabel = isWindows ? 'Windows 电脑版' : isIos ? 'iOS IPA' : 'Android APK';
 
   const handleDownload = () => {
     openExternalDownloadUrl(info.url);
     showToast(
-      isIos
+      isWindows
+        ? '已唤起浏览器下载 Windows 安装包，下载完成后运行即可升级'
+        : isIos
         ? '已唤起浏览器下载 IPA，下载后可用巨魔 / SideStore 安装'
         : '已唤起浏览器下载 APK，下载完成后点击即可覆盖安装'
     );
@@ -48,7 +51,7 @@ export const UpdateModal: React.FC = () => {
         {/* Header */}
         <div className="flex items-start gap-3">
           <div className="w-12 h-12 rounded-[16px] overflow-hidden border border-white/25 shadow-md shrink-0 bg-white/10">
-            <img src="/app-icon.png" alt={APP_NAME} className="w-full h-full object-cover" />
+            <img src="./app-icon.png" alt={APP_NAME} className="w-full h-full object-cover" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">

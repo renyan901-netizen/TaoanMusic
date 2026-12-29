@@ -39,6 +39,7 @@ import { ListenTogetherDanmaku } from '../components/glass/ListenTogetherDanmaku
 import { UpdateModal } from '../components/sheets/UpdateModal';
 import { ListenTogetherInviteModal } from '../components/sheets/ListenTogetherInviteModal';
 import { PartnerRemarkModal } from '../components/sheets/PartnerRemarkModal';
+import { PlaylistCoverWallModal } from '../components/sheets/PlaylistCoverWallModal';
 
 export const DesktopApp: React.FC = () => {
   const desktop = getDesktopBridge();
@@ -62,6 +63,8 @@ export const DesktopApp: React.FC = () => {
     setHomeTracks,
     playlists,
     downloads,
+    likedTrackIds,
+    findTrackById,
     isLiked,
     toggleLike,
   } = useLibraryStore();
@@ -82,6 +85,7 @@ export const DesktopApp: React.FC = () => {
     setActiveTab,
     setFullPlayerOpen,
     setLyricView,
+    setVinylStageOpen,
     openSheet,
     closeSheet,
     openDetailOverlay,
@@ -112,6 +116,7 @@ export const DesktopApp: React.FC = () => {
       setActiveTab: s.setActiveTab,
       setFullPlayerOpen: s.setFullPlayerOpen,
       setLyricView: s.setLyricView,
+      setVinylStageOpen: s.setVinylStageOpen,
       openSheet: s.openSheet,
       closeSheet: s.closeSheet,
       openDetailOverlay: s.openDetailOverlay,
@@ -139,6 +144,12 @@ export const DesktopApp: React.FC = () => {
   const [lastVolume, setLastVolume] = useState(100);
   const [queueDrawerOpen, setQueueDrawerOpen] = useState(false);
   const [desktopLyricsOpen, setDesktopLyricsOpen] = useState(false);
+  const [coverWallOpen, setCoverWallOpen] = useState(false);
+
+  const desktopLikedTracks = useMemo(
+    () => likedTrackIds.map((id) => findTrackById(id)).filter((t): t is NonNullable<typeof t> => Boolean(t)),
+    [likedTrackIds, findTrackById]
+  );
 
   const currentTrack = queue[currentIndex] || queue[0];
   const liked = currentTrack ? isLiked(currentTrack.id) : false;
@@ -458,6 +469,15 @@ export const DesktopApp: React.FC = () => {
         void audioEngine.togglePlay();
         return;
       }
+      if (!isInput && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        const p = usePlayerStore.getState();
+        if (p.duration > 0) {
+          e.preventDefault();
+          const delta = e.key === 'ArrowRight' ? 5 : -5;
+          audioEngine.seek(Math.max(0, Math.min(p.duration, p.currentTime + delta)));
+        }
+        return;
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -605,15 +625,27 @@ export const DesktopApp: React.FC = () => {
         </div>
       </div>
 
-      {/* 1. Custom Frameless Desktop Titlebar */}
-      <header className="desktop-titlebar relative z-40 h-12 px-4 flex items-center justify-between gap-4 border-b border-white/8 shrink-0">
-        {/* Left: Brand + Back Button */}
+      {/* 1. Custom Frameless Desktop Starlight Titlebar */}
+      <header className="desktop-titlebar relative z-40 h-13 px-4 py-2 flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#0b111f]/45 backdrop-blur-xl shrink-0">
+        {/* Left: Taoan Starlight Brand + Back Button */}
         <div className="flex items-center gap-3 desktop-no-drag shrink-0">
-          <div className="flex items-center gap-2">
-            <img src="./app-icon.png" alt={APP_NAME} className="w-6 h-6 rounded-lg object-cover" />
-            <span className="text-[14px] font-bold tracking-tight text-white">{APP_NAME}</span>
-            <span className="text-[10px] font-mono text-white/40 px-1.5 py-0.5 rounded bg-white/6">
-              {tvMode ? 'TV 投影版' : 'Desktop'}
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-[9px] bg-gradient-to-br from-[#1d2d48] to-[#0b111f] border border-white/15 shadow-sm flex items-center justify-center">
+              <svg className="w-4 h-4" viewBox="0 0 32 32" fill="none">
+                <defs>
+                  <linearGradient id="desktopBrandWave" x1="3" y1="6" x2="29" y2="25" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#ffc4a8" />
+                    <stop offset="100%" stopColor="#ec6654" />
+                  </linearGradient>
+                </defs>
+                <path d="M3 18V8L9 13V22" stroke="url(#desktopBrandWave)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M16 25V6" stroke="url(#desktopBrandWave)" strokeWidth="2.8" strokeLinecap="round" />
+                <path d="M23 22V13L29 8V18" stroke="url(#desktopBrandWave)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+            <span className="text-[15px] font-bold tracking-tight text-white">{APP_NAME}</span>
+            <span className="text-[10px] font-mono text-[#ffb699]/90 px-2 py-0.5 rounded-full bg-[#ff8c72]/14 border border-[#ff9b7d]/25">
+              {tvMode ? 'TV 投影版' : `Desktop ${APP_VERSION}`}
             </span>
           </div>
           <button
@@ -633,7 +665,7 @@ export const DesktopApp: React.FC = () => {
         <button
           type="button"
           onClick={() => setSearchOpen(true)}
-          className="desktop-no-drag flex-1 max-w-[420px] h-8 px-3.5 rounded-full bg-white/8 hover:bg-white/12 border border-white/10 flex items-center justify-between gap-2 text-[12px] text-white/55 transition"
+          className="desktop-no-drag flex-1 max-w-[460px] h-8.5 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.11] flex items-center justify-between gap-2 text-[12px] text-white/60 transition"
         >
           <span className="flex items-center gap-2 truncate">
             <svg className="w-3.5 h-3.5 shrink-0 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -642,13 +674,24 @@ export const DesktopApp: React.FC = () => {
             </svg>
             <span className="truncate">搜索歌曲、歌手、B站多P合集...</span>
           </span>
-          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/8 text-white/50 shrink-0">
+          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-white/55 shrink-0">
             Ctrl K
           </kbd>
         </button>
 
-        {/* Right: Quick Source + Listen Together + Window Controls */}
+        {/* Right: Appearance + Quick Source + Listen Together + Window Controls */}
         <div className="flex items-center gap-2 desktop-no-drag shrink-0">
+          <button
+            type="button"
+            onClick={() => openSettingsOverlay('lab')}
+            title="外观与主题实验室"
+            className="w-7 h-7 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white/80 hover:text-white transition"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="4" />
+              <path strokeLinecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+            </svg>
+          </button>
           <button
             type="button"
             onClick={() => openSheet('quickSource')}
@@ -710,8 +753,8 @@ export const DesktopApp: React.FC = () => {
 
       {/* 2. Main 2-Pane Workspace (Left Sidebar + Center Scroll Stage) */}
       <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Navigation Sidebar */}
-        <aside className="w-[228px] shrink-0 border-r border-white/8 flex flex-col justify-between p-3 overflow-y-auto no-scrollbar bg-black/15">
+        {/* Left Starlight Glass Navigation Sidebar */}
+        <aside className="w-[240px] shrink-0 border-r border-white/[0.08] flex flex-col justify-between p-3.5 overflow-y-auto no-scrollbar bg-[#0b111f]/32 backdrop-blur-xl">
           <div className="space-y-5">
             {/* Primary Nav */}
             <div className="space-y-1">
@@ -736,8 +779,8 @@ export const DesktopApp: React.FC = () => {
                     }}
                     className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-[13px] transition ${
                       active
-                        ? 'bg-rose-500/20 text-white font-semibold border border-rose-400/30'
-                        : 'text-white/70 hover:text-white hover:bg-white/6 border border-transparent font-medium'
+                        ? 'bg-[#ff8c72]/18 text-[#ffe2d7] font-semibold border border-[#ff9b7d]/35 shadow-[0_4px_16px_rgba(255,127,102,0.14)]'
+                        : 'text-white/70 hover:text-white hover:bg-white/[0.06] border border-transparent font-medium'
                     }`}
                   >
                     <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
@@ -747,6 +790,57 @@ export const DesktopApp: React.FC = () => {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Desktop Exclusive Signature Experiences */}
+            <div className="space-y-1">
+              <div className="px-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-white/40 uppercase">
+                沉浸舞台
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setVinylStageOpen(true);
+                  setLyricView(false);
+                  setFullPlayerOpen(true);
+                }}
+                className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[12.5px] text-white/80 hover:text-white hover:bg-white/[0.07] transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="w-4 h-4 rounded-full border border-[#ffb699]/75 flex items-center justify-center">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#ff8c72]" />
+                  </span>
+                  <span>彩胶唱片机</span>
+                </span>
+                <span className="text-[9.5px] font-mono text-[#ffb699]/80">LP</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVinylStageOpen(false);
+                  setLyricView(true);
+                  setFullPlayerOpen(true);
+                }}
+                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-[12.5px] text-white/80 hover:text-white hover:bg-white/[0.07] transition"
+              >
+                <svg className="w-4 h-4 text-sky-300/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h14" />
+                </svg>
+                <span>全屏歌词舞台</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCoverWallOpen(true)}
+                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-[12.5px] text-white/80 hover:text-white hover:bg-white/[0.07] transition"
+              >
+                <svg className="w-4 h-4 text-amber-300/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+                <span>沉浸封面墙</span>
+              </button>
             </div>
 
             {/* Quick Shortcuts */}
@@ -914,10 +1008,10 @@ export const DesktopApp: React.FC = () => {
         )}
       </div>
 
-      {/* 3. Bottom Floating Liquid Glass Desktop Player Bar */}
+      {/* 3. Bottom Floating Starlight Liquid Glass Desktop Player Bar */}
       <footer
         style={{ position: 'fixed' }}
-        className="fixed left-[244px] right-5 bottom-4 z-30 h-[76px] px-4 rounded-[24px] liquid-glass-pill select-none flex items-center justify-between gap-3"
+        className="fixed left-[256px] right-5 bottom-4 z-30 h-[78px] px-4 rounded-[24px] liquid-glass-pill border border-white/[0.14] select-none flex items-center justify-between gap-3"
       >
         {/* Left: Track Artwork & Info */}
         <div className="flex items-center gap-2.5 w-[220px] xl:w-[260px] min-w-0 shrink-0">
@@ -1031,7 +1125,13 @@ export const DesktopApp: React.FC = () => {
             </span>
             <div className="relative flex-1 h-3 flex items-center">
               <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-                <div className="h-full bg-white/90 rounded-full" style={{ width: `${progressPct}%` }} />
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${progressPct}%`,
+                    background: 'linear-gradient(90deg, #ffb699 0%, #ff7f66 100%)',
+                  }}
+                />
               </div>
               <input
                 type="range"
@@ -1089,6 +1189,18 @@ export const DesktopApp: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => {
+              setVinylStageOpen(true);
+              setLyricView(false);
+              setFullPlayerOpen(true);
+            }}
+            className="px-2.5 py-1.5 rounded-full text-[11px] font-semibold border bg-[#ff8c72]/16 border-[#ff9b7d]/35 text-[#ffd9cc] hover:bg-[#ff8c72]/28 cursor-pointer active:scale-95 transition whitespace-nowrap"
+            title="打开彩胶唱片机"
+          >
+            彩胶
+          </button>
+          <button
+            type="button"
             onClick={() => setQueueDrawerOpen((v) => !v)}
             className={`px-2.5 py-1.5 rounded-full text-[11px] font-medium border cursor-pointer active:scale-95 transition whitespace-nowrap ${
               queueDrawerOpen
@@ -1102,6 +1214,7 @@ export const DesktopApp: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setVinylStageOpen(false);
               setFullPlayerOpen(true);
               setLyricView(true);
             }}
@@ -1125,6 +1238,13 @@ export const DesktopApp: React.FC = () => {
       <UpdateModal />
       <ListenTogetherInviteModal />
       <PartnerRemarkModal />
+      <PlaylistCoverWallModal
+        open={coverWallOpen}
+        cacheKey={desktopLikedTracks.length > 0 ? 'liked:ALL' : 'desktop:queue'}
+        title={desktopLikedTracks.length > 0 ? '我喜欢的音乐 · 封面墙' : '当前队列 · 封面墙'}
+        tracks={desktopLikedTracks.length > 0 ? desktopLikedTracks : queue}
+        onClose={() => setCoverWallOpen(false)}
+      />
     </div>
   );
 };

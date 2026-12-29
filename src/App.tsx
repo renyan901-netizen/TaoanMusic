@@ -451,7 +451,7 @@ export default function App() {
           perfMode ? 'perf-mode' : ''
         } ${aiThemeId === 'pure_white' ? 'theme-pure-white' : ''} ${
           aiThemeId === 'pure_black' ? 'theme-pure-black' : ''
-        }`}
+        } ${aiThemeId === 'starlight_blue' ? 'theme-starlight-blue' : ''}`}
       >
         {/* L1 Dynamic Aurora + Global Custom Wallpaper */}
         <AmbientWallpaper />
@@ -499,7 +499,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Sleek Floating Liquid Glass Top Bar (h-9 understated pills, fades out on scroll down) */}
+        {/* Sleek Floating Liquid Glass Top Bar (Xinggui brand mark + live source pill + downloads + theme) */}
         <div
           style={{
             paddingTop: 'calc(12px + var(--safe-top))',
@@ -509,17 +509,27 @@ export default function App() {
           }}
           className="absolute top-0 left-0 right-0 z-30 pointer-events-none px-4 pb-1.5 flex items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
-              onClick={() => openSheet('quickSource')}
+              type="button"
+              onClick={() => usePlayerStore.getState().setActiveTab(0)}
               className={`${
                 topBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
-              } h-9 px-3 rounded-full liquid-glass-pill flex items-center gap-1.5 shrink-0 tap-spring-sm`}
-              title="当前音源状态"
+              } flex items-center gap-1.5 shrink-0 tap-spring-sm`}
+              aria-label="Taoan 首页"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              <span className="text-[11.5px] font-semibold text-white/95 whitespace-nowrap">{channelInfo.shortName}</span>
-              <span className="text-[10px] font-mono text-white/55 whitespace-nowrap">{channelInfo.ping}</span>
+              <svg className="w-[22px] h-[22px] shrink-0" style={{ color: 'var(--accent-xinggui)' }} viewBox="0 0 32 32" fill="none">
+                <path
+                  d="M3 18V8L9 13V22M15 24V6M21 22V13L28 8V18"
+                  stroke="currentColor"
+                  strokeWidth="3.4"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span className="text-[19px] font-extrabold italic tracking-tight text-white leading-none">
+                Taoan
+              </span>
             </button>
 
             {ltConnected && (
@@ -527,7 +537,7 @@ export default function App() {
                 onClick={() => openSheet('listenTogether')}
                 className={`${
                   topBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
-                } h-9 px-3 rounded-full liquid-glass-pill flex items-center gap-1.5 shrink-0 tap-spring-sm`}
+                } h-8 px-2.5 rounded-full liquid-glass-pill flex items-center gap-1.5 shrink-0 tap-spring-sm`}
                 title="一起听房间"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse shrink-0" />
@@ -536,18 +546,50 @@ export default function App() {
             )}
           </div>
 
-          <button
-            onClick={() => openSheet('downloads')}
-            className={`${
-              topBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
-            } h-9 px-3 rounded-full liquid-glass-pill flex items-center gap-1.5 shrink-0 tap-spring-sm`}
-            title="下载管理"
-          >
-            <svg className="w-3.5 h-3.5 text-white/85" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
-            </svg>
-            <span className="text-[11.5px] font-medium text-white/90 whitespace-nowrap">下载</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => openSheet('quickSource')}
+              className={`${
+                topBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
+              } h-8 px-2.5 rounded-full liquid-glass-pill flex items-center gap-1.5 shrink-0 tap-spring-sm`}
+              title="当前音源状态"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)] shrink-0" />
+              <span className="text-[11px] font-semibold text-white/95 whitespace-nowrap max-w-[78px] truncate">
+                {channelInfo.shortName}
+              </span>
+            </button>
+
+            <button
+              onClick={() => openSheet('downloads')}
+              className={`${
+                topBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
+              } w-8 h-8 rounded-full liquid-glass-pill flex items-center justify-center shrink-0 tap-spring-sm`}
+              aria-label="下载管理"
+              title="下载管理"
+            >
+              <svg className="w-[15px] h-[15px] text-white/88" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+              </svg>
+            </button>
+
+            <button
+              onClick={() => openSheet('aiTheme')}
+              className={`${
+                topBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
+              } w-8 h-8 rounded-full liquid-glass-pill flex items-center justify-center shrink-0 tap-spring-sm`}
+              aria-label="外观与壁纸"
+              title="外观与壁纸"
+            >
+              <svg className="w-[15px] h-[15px] text-white/88" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="13.5" cy="6.5" r=".7" fill="currentColor" />
+                <circle cx="17.5" cy="10.5" r=".7" fill="currentColor" />
+                <circle cx="8.5" cy="7.5" r=".7" fill="currentColor" />
+                <circle cx="6.5" cy="12.5" r=".7" fill="currentColor" />
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 011.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C22 6.01 17.46 2 12 2z" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         {/* Main Scrollable Content Area (Full-height under both floating top & bottom Liquid Glass bars!) */}

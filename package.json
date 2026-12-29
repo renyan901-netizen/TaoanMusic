@@ -1,8 +1,8 @@
 {
   "name": "tamusic",
   "private": true,
-  "version": "0.0.116",
-  "description": "TaoanMusic — Liquid Glass × LX Multi-Source Music Player",
+  "version": "1.0.2",
+  "description": "Taoan — Starlight Liquid Glass × Multi-Source Music Player",
   "type": "module",
   "main": "desktop/main.cjs",
   "scripts": {
@@ -63,7 +63,7 @@
   },
   "build": {
     "appId": "com.tananmusic.desktop",
-    "productName": "TaoanMusic",
+    "productName": "Taoan",
     "directories": {
       "output": "release-desktop"
     },
@@ -95,7 +95,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "TaoanMusic"
+      "shortcutName": "Taoan"
     }
   },
   "license": "AGPL-3.0-or-later"

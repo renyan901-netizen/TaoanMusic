@@ -14,6 +14,7 @@ import { SpectrumBars } from './SpectrumBars';
 import { FoliaNativeStage, resolveNativeFoliaMode } from '../../folia/FoliaNativeStage';
 import { FOLIA_STYLE_LIST, FoliaEffectPickerModal, MiniPreviewCard } from './FoliaEffectPickerModal';
 import { LyricMatchModal } from './LyricMatchModal';
+import { ColoredVinylStage } from './ColoredVinylStage';
 import {
   cleanTitleForLyricSearch,
   getCustomLyricBinding,
@@ -34,12 +35,14 @@ export const FullPlayerStage: React.FC = () => {
     playMode,
     isFullPlayerOpen,
     isLyricView,
+    vinylStageOpen,
     lyricStyle,
     lyricFontSize,
     stageZen,
     stageLandscape,
     setFullPlayerOpen,
     setLyricView,
+    setVinylStageOpen,
     setLyricStyle,
     adjustLyricFontSize,
     setStageZen,
@@ -58,12 +61,14 @@ export const FullPlayerStage: React.FC = () => {
       playMode: s.playMode,
       isFullPlayerOpen: s.isFullPlayerOpen,
       isLyricView: s.isLyricView,
+      vinylStageOpen: s.vinylStageOpen,
       lyricStyle: s.lyricStyle,
       lyricFontSize: s.lyricFontSize,
       stageZen: s.stageZen,
       stageLandscape: s.stageLandscape,
       setFullPlayerOpen: s.setFullPlayerOpen,
       setLyricView: s.setLyricView,
+      setVinylStageOpen: s.setVinylStageOpen,
       setLyricStyle: s.setLyricStyle,
       adjustLyricFontSize: s.adjustLyricFontSize,
       setStageZen: s.setStageZen,
@@ -129,7 +134,7 @@ export const FullPlayerStage: React.FC = () => {
     w: typeof window !== 'undefined' ? window.innerWidth : 390,
     h: typeof window !== 'undefined' ? window.innerHeight : 844,
   }));
-  const [stageMorphing, setStageMorphing] = useState(false);
+  const [morphPhase, setMorphPhase] = useState<'idle' | 'out' | 'snap' | 'in'>('idle');
   const stageSectionRef = useRef<HTMLElement | null>(null);
   const morphTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const [landscapeManualScrolling, setLandscapeManualScrolling] = useState(false);
@@ -145,14 +150,20 @@ export const FullPlayerStage: React.FC = () => {
   // True logical landscape stage dimensions (NEVER use CSS vh/vw inside a 90deg rotated portrait viewport!)
   const stageW = isCssRotatedLandscape ? hostSize.h : hostSize.w;
   const stageH = isCssRotatedLandscape ? hostSize.w : hostSize.h;
-  const landscapeCoverPx = Math.max(
-    116,
-    Math.min(268, Math.floor(stageH - 182), Math.floor(stageW * 0.25))
-  );
-  const landscapeLeftColW = Math.max(228, Math.min(308, Math.floor(stageW * 0.36)));
+  const isDesktopWide = isLandscapeActive && stageW >= 900 && stageH >= 560;
+  const landscapeCoverPx = isDesktopWide
+    ? Math.max(236, Math.min(340, Math.floor(stageH - 250), Math.floor(stageW * 0.25)))
+    : Math.max(116, Math.min(268, Math.floor(stageH - 182), Math.floor(stageW * 0.25)));
+  const landscapeLeftColW = isDesktopWide
+    ? Math.max(300, Math.min(388, Math.floor(stageW * 0.32)))
+    : Math.max(228, Math.min(308, Math.floor(stageW * 0.36)));
   const landscapeLyricPadY = Math.max(96, Math.round(stageH * 0.36));
-  const landscapeActiveFontPx = Math.max(22, Math.min(32, Math.round(stageW * 0.031)));
-  const landscapeIdleFontPx = Math.max(18, Math.min(25, Math.round(stageW * 0.025)));
+  const landscapeActiveFontPx = isDesktopWide
+    ? Math.max(28, Math.min(38, Math.round(stageW * 0.028)))
+    : Math.max(22, Math.min(32, Math.round(stageW * 0.031)));
+  const landscapeIdleFontPx = isDesktopWide
+    ? Math.max(20, Math.min(27, Math.round(stageW * 0.02)))
+    : Math.max(18, Math.min(25, Math.round(stageW * 0.025)));
 
   const clearMorphTimers = () => {
     for (const id of morphTimersRef.current) clearTimeout(id);
@@ -196,7 +207,7 @@ export const FullPlayerStage: React.FC = () => {
   useEffect(() => {
     if (!isFullPlayerOpen) {
       clearMorphTimers();
-      setStageMorphing(false);
+      setMorphPhase('idle');
       applyImmersiveSystemBars(false);
     }
   }, [isFullPlayerOpen]);
@@ -204,27 +215,23 @@ export const FullPlayerStage: React.FC = () => {
   const toggleStageLandscape = () => {
     const next = !stageLandscape;
     clearMorphTimers();
-    // Phase 1 (0ms -> 115ms): Softly dissolve ONLY foreground while keeping continuous colorful cover backdrop 100% alive
-    setStageMorphing(true);
-    const tSwap = setTimeout(() => {
-      // Phase 2 (115ms): Swap layout + GPU 90deg/0deg orientation cleanly while foreground is invisible (zero center-cover teleport!)
+    // Phase 1 (0ms -> 125ms): Smoothly dissolve & gently shrink foreground while continuous backdrop stays 100% solid
+    setMorphPhase('out');
+    const tSnap = setTimeout(() => {
+      // Phase 2 (135ms): Disable CSS transition & snap orientation + system bars silently while opacity === 0
+      // (lets Android WebView finish SVG/vinyl texture re-rasterization completely offscreen -> ZERO center flash!)
+      setMorphPhase('snap');
       setStageLandscape(next);
-      if (next) {
-        applyImmersiveSystemBars(true);
-      }
-    }, 115);
+      applyImmersiveSystemBars(next);
+    }, 135);
     const tBloom = setTimeout(() => {
-      // Phase 3 (180ms): After Chromium composites newly mounted cover/lyrics, smoothly bloom foreground back in
-      setStageMorphing(false);
-    }, 180);
-    morphTimersRef.current.push(tSwap, tBloom);
-    if (!next) {
-      // Restore Android system bars AFTER portrait bloom finishes so --safe-top never shifts mid-transition
-      const tBars = setTimeout(() => {
-        applyImmersiveSystemBars(false);
-      }, 360);
-      morphTimersRef.current.push(tBars);
-    }
+      // Phase 3: Bloom smoothly back in with gentle GPU spring after layout & SVG textures have settled
+      setMorphPhase('in');
+    }, next ? 260 : 295);
+    const tIdle = setTimeout(() => {
+      setMorphPhase('idle');
+    }, next ? 580 : 615);
+    morphTimersRef.current.push(tSnap, tBloom, tIdle);
     showToast(next ? '已切换横屏双栏舞台' : '已恢复竖屏模式');
   };
   const [lyricOffsetSec, setLyricOffsetSec] = useState(0);
@@ -358,8 +365,15 @@ export const FullPlayerStage: React.FC = () => {
   }, [currentTime]);
 
   useEffect(() => {
-    // Pause 60fps React smoothTime re-renders while Effect Picker / Lyric Matcher modal is open so modal scrolling stays locked 60fps!
-    if (!isFullPlayerOpen || (!isLyricView && !isLandscapeActive) || !isPlaying || effectPickerOpen || lyricMatchOpen) {
+    // Pause 60fps React smoothTime re-renders while Effect Picker / Lyric Matcher / Colored Vinyl Stage is open
+    if (
+      !isFullPlayerOpen ||
+      vinylStageOpen ||
+      (!isLyricView && !isLandscapeActive) ||
+      !isPlaying ||
+      effectPickerOpen ||
+      lyricMatchOpen
+    ) {
       return;
     }
     let rafId = 0;
@@ -369,7 +383,7 @@ export const FullPlayerStage: React.FC = () => {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isFullPlayerOpen, isLyricView, isLandscapeActive, isPlaying, effectPickerOpen, lyricMatchOpen]);
+  }, [isFullPlayerOpen, vinylStageOpen, isLyricView, isLandscapeActive, isPlaying, effectPickerOpen, lyricMatchOpen]);
 
   const track = queue[currentIndex] || queue[0] || DEFAULT_TRACKS[0];
   const liked = isLiked(track.id);
@@ -752,8 +766,8 @@ export const FullPlayerStage: React.FC = () => {
 
   const activeNativeMode = resolveNativeFoliaMode(lyricStyle);
   const activeStyleMeta = FOLIA_STYLE_LIST.find((x) => x.id === activeNativeMode) || FOLIA_STYLE_LIST[4];
-  const isCodaLandscapeSplit = !isLyricView && isLandscapeActive;
-  const isLandscapeLyricStage = isLyricView && isLandscapeActive;
+  const isCodaLandscapeSplit = !vinylStageOpen && !isLyricView && isLandscapeActive;
+  const isLandscapeLyricStage = !vinylStageOpen && isLyricView && isLandscapeActive;
 
   return (
     <section
@@ -807,6 +821,29 @@ export const FullPlayerStage: React.FC = () => {
             style={{
               background:
                 'radial-gradient(ellipse at 32% 48%, rgba(0,0,0,0.12) 0%, rgba(5,7,14,0.46) 62%, rgba(4,6,12,0.72) 100%)',
+            }}
+          />
+        </div>
+
+        {/* Colored Vinyl Mode Continuous Unrotated Backdrop (stays 100% solid during Portrait <-> Landscape morph -> ZERO flash!) */}
+        <div
+          className={`absolute inset-0 transition-opacity duration-300 ${
+            vinylStageOpen ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <div
+            className="absolute inset-0 transition-[background] duration-700"
+            style={{
+              background: `radial-gradient(ellipse at 26% 30%, ${track.colors?.[0] || '#6366f1'}e0 0%, ${
+                track.colors?.[1] || '#4338ca'
+              }cc 44%, ${track.colors?.[2] || '#1e1b4b'}f4 100%)`,
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 62% 48%, rgba(255,255,255,0.11) 0%, rgba(4,6,14,0.24) 56%, rgba(4,6,14,0.58) 100%)',
             }}
           />
         </div>
@@ -866,15 +903,24 @@ export const FullPlayerStage: React.FC = () => {
           top: '50%',
           width: isCssRotatedLandscape ? `${hostSize.h}px` : '100%',
           height: isCssRotatedLandscape ? `${hostSize.w}px` : '100%',
-          opacity: stageMorphing ? 0 : 1,
+          opacity: morphPhase === 'out' || morphPhase === 'snap' ? 0 : 1,
           transform: isCssRotatedLandscape
-            ? `translate(-50%, -50%) rotate(90deg) scale(${stageMorphing ? 0.975 : 1})`
-            : `translate(-50%, -50%) rotate(0deg) scale(${stageMorphing ? 0.975 : 1})`,
-          transition: stageMorphing
-            ? 'opacity 110ms ease-out, transform 110ms ease-out'
-            : 'opacity 210ms cubic-bezier(0.22, 1, 0.36, 1), transform 210ms cubic-bezier(0.22, 1, 0.36, 1)',
+            ? `translate(-50%, -50%) rotate(90deg) scale(${morphPhase === 'out' || morphPhase === 'snap' ? 0.94 : 1})`
+            : `translate(-50%, -50%) rotate(0deg) scale(${morphPhase === 'out' || morphPhase === 'snap' ? 0.94 : 1})`,
+          transition:
+            morphPhase === 'snap'
+              ? 'none'
+              : morphPhase === 'out'
+              ? 'opacity 120ms ease-out, transform 120ms ease-out'
+              : morphPhase === 'in'
+              ? 'opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), transform 300ms cubic-bezier(0.22, 1, 0.36, 1)'
+              : 'none',
           willChange: 'transform, opacity',
-          ...(isCodaLandscapeSplit
+          ...(vinylStageOpen
+            ? {
+                padding: 0,
+              }
+            : isCodaLandscapeSplit
             ? {
                 paddingTop: '10px',
                 paddingBottom: '10px',
@@ -901,10 +947,10 @@ export const FullPlayerStage: React.FC = () => {
                 paddingBottom: 'calc(24px + var(--safe-bottom))',
               }),
         }}
-        className={`flex flex-col justify-between overflow-hidden ${isLandscapeActive ? '' : 'px-6'}`}
+        className={`flex flex-col justify-between overflow-hidden ${isLandscapeActive || vinylStageOpen ? '' : 'px-6'}`}
       >
       {/* Full-Screen Edge-to-Edge Native Folia Lyric Stage Layer (100% viewport when in Lyric View) */}
-      {isLyricView && isFullPlayerOpen && (
+      {!vinylStageOpen && isLyricView && isFullPlayerOpen && (
         <div className="absolute inset-0 z-0 overflow-hidden">
           <FoliaNativeStage
             lyrics={lyrics}
@@ -934,10 +980,30 @@ export const FullPlayerStage: React.FC = () => {
       )}
 
       {/* =====================================================================
-          MODE 1: CODA-INSPIRED FULL-BLEED LANDSCAPE SPLIT-SCREEN STAGE
-          (Coda visual composition × 100% of TaoanMusic controls & features)
+          MODE 0: COLORED VINYL TURNTABLE STAGE (彩胶唱机 · 3D唱片架 · 曲目)
          ===================================================================== */}
-      {isCodaLandscapeSplit ? (
+      {vinylStageOpen ? (
+        <ColoredVinylStage
+          track={track}
+          queue={queue}
+          currentIndex={currentIndex}
+          isPlaying={isPlaying}
+          isResolving={isResolving}
+          currentTime={currentTime}
+          duration={duration}
+          prevLyricLine={lyrics[activeLyricIdx - 1]?.text || ''}
+          currentLyricLine={currentLine}
+          nextLyricLine={lyrics[activeLyricIdx + 1]?.text || ''}
+          stageW={stageW}
+          stageH={stageH}
+          isLandscape={isLandscapeActive}
+          isCssRotated={isCssRotatedLandscape}
+          onCollapse={() => setFullPlayerOpen(false)}
+          onExitVinylStage={() => setVinylStageOpen(false)}
+          onToggleLandscape={toggleStageLandscape}
+          onShowToast={showToast}
+        />
+      ) : isCodaLandscapeSplit ? (
         <div className="relative z-20 w-full h-full flex flex-col min-h-0">
           {/* Coda Top-Center Minimal Collapse Pill */}
           <button
@@ -973,6 +1039,19 @@ export const FullPlayerStage: React.FC = () => {
               <span className="text-[11px] font-medium whitespace-nowrap">
                 {ltConnected ? `一起听 · ${ltMembers.length}人` : '一起听'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVinylStageOpen(true)}
+              className="h-8 px-3 rounded-full bg-white/14 hover:bg-white/22 backdrop-blur-xl border border-white/20 text-[11px] font-semibold text-white/95 flex items-center gap-1.5 transition tap-spring-sm"
+              title="进入彩胶唱机模式"
+            >
+              <svg className="w-3.5 h-3.5 text-fuchsia-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="2.5" />
+              </svg>
+              <span>彩胶</span>
             </button>
 
             <button
@@ -1377,16 +1456,27 @@ export const FullPlayerStage: React.FC = () => {
 
             <div className="p-1 rounded-full liquid-glass flex items-center gap-0.5 text-[11px]">
               <button
-                onClick={() => setLyricView(false)}
-                className={`px-3 py-1 rounded-full transition ${
-                  !isLyricView ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
+                onClick={() => {
+                  setVinylStageOpen(false);
+                  setLyricView(false);
+                }}
+                className={`px-2.5 py-1 rounded-full transition ${
+                  !isLyricView && !vinylStageOpen ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
                 }`}
               >
                 封面
               </button>
               <button
+                onClick={() => setVinylStageOpen(true)}
+                className={`px-2.5 py-1 rounded-full transition ${
+                  vinylStageOpen ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
+                }`}
+              >
+                彩胶
+              </button>
+              <button
                 onClick={() => setLyricView(true)}
-                className={`px-3 py-1 rounded-full transition ${
+                className={`px-2.5 py-1 rounded-full transition ${
                   isLyricView ? 'bg-white/20 font-semibold text-white' : 'font-medium text-white/65'
                 }`}
               >
