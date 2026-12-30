@@ -166,7 +166,7 @@ export interface MixedPlaylist {
 
 ### 4.3 `useSourceStore` — 自定义音源、测速与多平台账号 (`src/store/useSourceStore.ts`)
 
-> **合规红线**：默认内置音源数组 `DEFAULT_LX_SOURCES` **必须保持为空 `[]`**，所有第三方音源均由用户通过「导入 `.zip` 压缩包 / JS URL / 粘贴脚本」自行导入。
+> 自定义音源脚本接口参考洛雪音乐（LX Music）的脚本规范。保持 `DEFAULT_LX_SOURCES` 为空数组 `[]`，不随应用分发第三方音源脚本。接口兼容性不代表获得媒体使用授权，见[第三方声明](../THIRD_PARTY_NOTICES.md)。
 
 - **音源管理**：`lxSources`、`sourceProbes`、`activateLxSource(id)`、`addLxSource(script)`、`removeLxSource(id)`、`sortSourcesByProbe(activateBest?)`、`getActiveChannelInfo()`。
 - **多平台官方账号**：`accounts`（WY/TX/KG/BD）、`activePlatform`、`setActivePlatform(id)`、`loginPlatform(id, data)`、`logoutPlatform(id)`。

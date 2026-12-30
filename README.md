@@ -1,54 +1,49 @@
 # Taoan
 
-Taoan 是一个纯净液态玻璃多源聚合音乐播放器，提供本地曲库、播放队列、歌单和动态歌词舞台。应用不内置第三方音源脚本。你可以在「音源中心 → 导入音源」选择 .zip 音源包、一个或多个自定义 .js 脚本，也可以粘贴脚本。请使用来源可信、你有权使用的脚本和媒体。
+Taoan 是一款跨平台开源音乐播放器，支持 Android、iOS、Windows 和 Android TV。你可以整理本地曲库、连接自己的 Navidrome 音乐库，或把歌单铺成一面封面墙，从熟悉的唱片里挑一首来听。
 
-![Taoan · 四端互联的开源音乐播放器](docs/taoan/01-taoan.jpg)
+![Taoan 彩胶唱片机与横屏歌词](docs/taoan/01-taoan.jpg)
 
-[下载四端安装包](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.2) · [查看图集总览](docs/taoan/gallery.jpg) · [本地开发](#本地开发)
+[版本与下载](https://github.com/renyan901-netizen/TaoanMusic/releases) · [浏览图集](docs/taoan/README.md) · [本地开发](#本地开发) · [版权反馈](COPYRIGHT.md)
 
-## 音乐与音源
+## 从唱片架挑一张专辑
 
-| ![多平台聚合与歌单同步](docs/taoan/02-collection.jpg) | ![自定义音源、可用性检测与智能排序](docs/taoan/03-sources.jpg) |
-| :---: | :---: |
-
-Taoan 不内置第三方音源。
-
-## 播放体验
-
-| ![悬浮播放栏、滑动切歌与环形进度](docs/taoan/04-swipe.jpg) | ![六款彩胶材质、机械唱臂和唱机歌词](docs/taoan/05-vinyl.jpg) |
-| :---: | :---: |
+把喜欢的歌排进播放队列，拖动曲目就能调整顺序。唱片架有五种排列方式，点开封面即可进入播放页。
 
 ![五种 3D 唱片架](docs/taoan/06-record-shelf.jpg)
 
-| ![横屏彩胶唱机与双栏歌词](docs/taoan/07-vinyl-landscape.jpg) | ![横屏双栏与逐字流光歌词](docs/taoan/08-lyrics.jpg) |
+| ![六款彩胶材质与机械唱臂](docs/taoan/05-vinyl.jpg) | ![歌单封面墙与画报播放](docs/taoan/09-cover-wall.jpg) |
 | :---: | :---: |
 
-## 浏览与分享
+## 边听边看歌词
 
-| ![歌单封面墙与画报播放](docs/taoan/09-cover-wall.jpg) | ![一起听与房间互动弹幕](docs/taoan/10-listen-together.jpg) |
+在迷你播放条上左右滑动可以切歌。横过手机，唱片和歌词就能并排显示。也可以打开歌词舞台，让文字跟随播放进度逐字亮起。
+
+| ![横屏彩胶唱机与双栏歌词](docs/taoan/07-vinyl-landscape.jpg) | ![横屏逐字歌词](docs/taoan/08-lyrics.jpg) |
 | :---: | :---: |
 
-## 桌面与客厅
+## 从桌面到客厅
 
-![Windows 桌面版与 TV 精简版](docs/taoan/11-big-screens.jpg)
+Windows 版支持独立悬浮歌词和鼠标滚轮浏览唱片架。Android TV 版可用遥控器选歌，适配电视和投影仪。
 
-![Android、iOS 自签、Windows、TV 精简版四端数据同步](docs/taoan/12-sync.jpg)
+![Windows 桌面与 Android TV](docs/taoan/11-big-screens.jpg)
 
-*图片使用演示曲目和房间消息。不同平台的可用功能有所区别；开源版的一起听和云同步默认关闭，需配置自托管服务后使用。*
+## 版本与构建
 
-## 当前版本 · V1.0.2
+| 平台 | 发布记录 | 安装说明 |
+| --- | --- | --- |
+| Android 手机、iOS | [V1.0.3](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.3) | Android 为签名 APK，iOS 为未签名 IPA，需自行签名 |
+| Windows x64、Android TV | [四端合集](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.2) | Windows 安装版、便携版和 TV 安装包的实际版本均为 V1.0.1 |
 
-Taoan 提供 Android、iOS、Windows 与 Android TV / 投影仪版本。本次合集包含 Android / iOS V1.0.2，以及 Windows / TV V1.0.1 成品。iOS 附件为未签名 IPA，需要自行签名安装。
+**源码版本说明**　公开源码目前对应 V1.0.2 开发阶段。V1.0.3 标签指向发布时的公开仓库提交，尚未包含该版安装包的全部修改。GitHub 自动生成的源码压缩包不能复现 V1.0.3 安装包。
 
-- 品牌与星轨界面：全新「星轨声波」图标和开屏动效、「星夜蓝」主题及「星轨夜空」动态壁纸；更新首页、发现、资料库、设置中心和底部滑动切歌手势。
-- 彩胶唱片机：六款彩胶材质、机械唱臂、可展开的诗意歌词、横竖屏平滑切换，以及五种 3D 唱片架布局与曲目拖动排序。
-- Windows：宽屏界面、鼠标滚轮操控唱片架与独立桌面悬浮歌词。
-- Android TV / 投影：轻量彩胶模式与遥控器操作，针对 Chrome 66 WebView 适配。大眼橙 Air 3 投影仪兼容性来自维护者实机测试，不代表所有设备均能达到相同帧率。
-- 修复语义版本比较逻辑，合入音频中途静默卡顿的自动重解析守护。
+自行构建时，在线更新、云同步和「一起听」默认关闭。维护者发布的成品可能采用不同的服务配置。自托管方式见[可选的自托管服务](#可选的自托管服务)。
 
-所有成品均不内置第三方音源；请自行导入有权使用的自定义脚本或 `.zip` 音源包。开源源码中的在线更新、云同步和一起听服务仍默认关闭，未接入私有遥测。Release 中的维护者签名成品与自建开源版本可能使用不同的服务配置，请按需自行构建。
+## 扩展与内容使用
 
-[查看完整发布记录](https://github.com/renyan901-netizen/TaoanMusic/releases)
+Taoan 保留自定义音源脚本导入功能，接口设计参考[洛雪音乐（LX Music）](https://github.com/lyswhut/lx-music-desktop)的脚本规范。项目不内置第三方音源脚本。使用本地曲库无需导入脚本。
+
+扩展脚本可以执行代码。请先核实脚本来源和权限，仅使用获得授权的服务与内容。播放、下载和分享各有授权范围，请遵守相应许可及服务条款。详见[内容使用与版权反馈](COPYRIGHT.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -172,7 +167,7 @@ Set-Location ..
 
 | 项目 | 原项目许可证 | 用途 |
 | --- | --- | --- |
-| [LX Music（洛雪音乐）](https://github.com/lyswhut/lx-music-desktop) | Apache-2.0，详见上游许可说明 | 参考自定义音源脚本规范 |
+| [LX Music（洛雪音乐）](https://github.com/lyswhut/lx-music-desktop) | Apache-2.0，另见上游 README 的补充说明 | 自定义音源脚本接口设计参考 |
 | [Folia（folia-major）](https://github.com/chthollyphile/folia-major) | AGPL-3.0 | 移植部分歌词动效舞台与视觉架构 |
 | [Folia Android（folia-android）](https://github.com/Timingyyds/folia-android) | AGPL-3.0 | 参考移动端架构和舞台适配 |
 | [Coda](https://github.com/Wow-CaiCai/Coda) | AGPL-3.0-or-later | 横屏播放页的封面与歌词双栏视觉布局参考 |

@@ -1,0 +1,28 @@
+name: 版权与许可反馈
+description: 反馈作品授权、署名、第三方许可或发布包对应源码问题
+title: "[版权与许可] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里是公开讨论区。请勿提交身份证件、私人联系方式、合同原件、账号凭据或受保护的完整作品。
+        如需正式通知，请先阅读[版权反馈说明](https://github.com/renyan901-netizen/TaoanMusic/blob/main/COPYRIGHT.md)。
+  - type: input
+    id: location
+    attributes:
+      label: 涉及的文件或版本
+      description: 请附仓库文件、图片、提交或 Release 的公开链接，或填写版本与文件名。
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 涉及的作品或组件及具体问题
+      description: 如有公开的原作、许可证或署名要求，请附链接。
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: 希望如何处理
+      description: 例如补充署名、提供对应源码、更换图片或移除内容。
