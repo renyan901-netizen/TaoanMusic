@@ -300,7 +300,11 @@ export const useListenTogetherStore = create<ListenTogetherState>((set, get) => 
       const finalRemarks = consolidated.remarks;
 
       if (saved) {
-        const migratedUrl = saved.workerUrl?.trim() || DEFAULT_LISTEN_TOGETHER_URL;
+        const savedUrl = (saved.workerUrl || '').trim();
+        const migratedUrl =
+          !savedUrl || savedUrl.includes('workers.dev')
+            ? DEFAULT_LISTEN_TOGETHER_URL
+            : savedUrl;
         const finalClientId = saved.clientId || makeClientId();
         set({
           workerUrl: migratedUrl,

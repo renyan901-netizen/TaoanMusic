@@ -1,7 +1,7 @@
 {
   "name": "tamusic",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Taoan — Starlight Liquid Glass × Multi-Source Music Player",
   "type": "module",
   "main": "desktop/main.cjs",

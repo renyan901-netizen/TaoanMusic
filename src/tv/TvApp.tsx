@@ -56,6 +56,8 @@ import {
   type ManualBatchProbeSnapshot,
 } from '../core/sourceProbe';
 import { APP_NAME, APP_VERSION, formatTime } from '../core/presets';
+import { importLxSourcesFromFiles } from '../core/zipSourceImporter';
+import { unifiedHttp } from '../core/httpClient';
 import { TV_VINYL_MATERIALS, TvColoredVinylView } from './TvColoredVinylView';
 import type { MixedPlaylist, UnifiedTrack } from '../types/music';
 import type { OfficialPlatformId } from '../types/source';
@@ -386,6 +388,104 @@ export const TvApp: React.FC = () => {
 
   // Batch source probe state (identical to Mobile: background-safe, zero UI jank)
   const [probeSnap, setProbeSnap] = useState<ManualBatchProbeSnapshot>(() => getManualBatchProbeSnapshot());
+  const [tvImportStatus, setTvImportStatus] = useState('');
+  const tvSourceFileRef = useRef<HTMLInputElement | null>(null);
+  const tvUrlImportActiveRef = useRef(false);
+
+  const importTvSourceFromUrl = useCallback(
+    async (rawUrl: string) => {
+      const url = String(rawUrl || '').trim();
+      if (!/^https?:\/\//i.test(url)) {
+        showToast('请输入以 http:// 或 https:// 开头的音源链接');
+        return;
+      }
+      setTvImportStatus('正在下载在线音源...');
+      try {
+        const isZipUrl = /\.zip(\?|$)/i.test(url);
+        const res = await unifiedHttp({
+          url,
+          method: 'GET',
+          timeout: 20000,
+          responseType: isZipUrl ? 'arraybuffer' : 'text',
+        });
+        if (isZipUrl) {
+          const b64 = typeof res.data === 'string' ? res.data : '';
+          if (!b64) throw new Error('压缩包下载为空');
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+          const file = new File([bytes], 'tv_remote_sources.zip', { type: 'application/zip' });
+          const summary = await importLxSourcesFromFiles([file], (p) => {
+            setTvImportStatus(`正在导入 (${p.done}/${p.total}) ${p.label || ''}`);
+          });
+          setTvImportStatus('');
+          if (summary.imported + summary.updated > 0) {
+            const activeSrc = useSourceStore.getState().getActiveLxSource();
+            if (activeSrc) void loadLxScriptIntoSandbox(activeSrc);
+            showToast(`成功导入 ${summary.imported} 个新音源（更新 ${summary.updated} 个）`);
+          } else {
+            showToast('压缩包内未找到有效 .js 音源脚本');
+          }
+        } else {
+          const code = typeof res.data === 'string' ? res.data.trim() : '';
+          if (code.length < 30) throw new Error('脚本内容过短或下载失败');
+          const fallbackName = url.split('/').pop()?.split('?')[0]?.replace(/\.js$/i, '') || '在线音源';
+          const file = new File([code], `${fallbackName}.js`, { type: 'text/javascript' });
+          const summary = await importLxSourcesFromFiles([file]);
+          setTvImportStatus('');
+          if (summary.imported + summary.updated > 0) {
+            const activeSrc = useSourceStore.getState().getActiveLxSource();
+            if (activeSrc) void loadLxScriptIntoSandbox(activeSrc);
+            showToast(`已导入在线音源：${summary.firstActivatedName || fallbackName}`);
+          } else {
+            showToast('音源脚本解析失败');
+          }
+        }
+      } catch (err) {
+        setTvImportStatus('');
+        showToast(err instanceof Error ? `导入失败：${err.message}` : '在线音源下载失败，请检查链接');
+      }
+    },
+    [showToast]
+  );
+
+  const handleTvLocalSourceFiles = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = e.target.files;
+      if (!files || files.length === 0) return;
+      setTvImportStatus('正在读取本地音源文件...');
+      try {
+        const summary = await importLxSourcesFromFiles(files, (p) => {
+          setTvImportStatus(`正在导入 (${p.done}/${p.total}) ${p.label || ''}`);
+        });
+        setTvImportStatus('');
+        if (summary.imported + summary.updated > 0) {
+          const activeSrc = useSourceStore.getState().getActiveLxSource();
+          if (activeSrc) void loadLxScriptIntoSandbox(activeSrc);
+          showToast(`导入成功：新增 ${summary.imported} 个，更新 ${summary.updated} 个`);
+        } else {
+          showToast('未识别到有效 .js / .zip 音源脚本');
+        }
+      } catch (err) {
+        setTvImportStatus('');
+        showToast(err instanceof Error ? err.message : '导入失败，请直接选择 .js 或标准 .zip 文件');
+      } finally {
+        e.target.value = '';
+      }
+    },
+    [showToast]
+  );
+
+  const triggerTvUrlImport = useCallback(() => {
+    const nb = (window as unknown as { __tvNativeBridge?: { promptSearch?: (s: string) => void } }).__tvNativeBridge;
+    if (nb?.promptSearch) {
+      tvUrlImportActiveRef.current = true;
+      nb.promptSearch('https://');
+    } else {
+      const typed = window.prompt('输入在线音源 .js 或 .zip 链接', 'https://');
+      if (typed && typed.trim()) void importTvSourceFromUrl(typed.trim());
+    }
+  }, [importTvSourceFromUrl]);
 
   useEffect(() => {
     return subscribeManualBatchProbe(setProbeSnap);
@@ -955,7 +1055,7 @@ export const TvApp: React.FC = () => {
     if (tab === 'playlists') return allPlaylists.length;
     if (tab === 'account') return currentLocalAcc ? 2 : 1;
     if (tab === 'login') return PLATFORMS.length;
-    if (tab === 'sources') return 1 + lxSources.length;
+    if (tab === 'sources') return 3 + lxSources.length;
     return 0;
   }, [openPlaylist, filteredPlaylistTracks.length, tab, homeTracks.length, historySlotCount, searchResults.length, allPlaylists.length, currentLocalAcc, lxSources.length]);
 
@@ -1083,6 +1183,11 @@ export const TvApp: React.FC = () => {
 
     win.__tvSubmitSearch = (q: string) => {
       const trimmed = String(q || '').trim();
+      if (tvUrlImportActiveRef.current) {
+        tvUrlImportActiveRef.current = false;
+        if (trimmed) void importTvSourceFromUrl(trimmed);
+        return;
+      }
       if (stateRef.current.lyricModalOpen) {
         if (trimmed) void runLyricCandidateSearch(trimmed, true);
         return;
@@ -1409,8 +1514,12 @@ export const TvApp: React.FC = () => {
               showToast('开始全量测速排序，切换页面不会中断');
               void startManualBatchProbe();
             }
+          } else if (st.contentIdx === 1) {
+            tvSourceFileRef.current?.click();
+          } else if (st.contentIdx === 2) {
+            triggerTvUrlImport();
           } else {
-            const src = st.lxSources[st.contentIdx - 1];
+            const src = st.lxSources[st.contentIdx - 3];
             if (src) {
               activateLxSource(src.id);
               void loadLxScriptIntoSandbox(src);
@@ -2280,12 +2389,37 @@ export const TvApp: React.FC = () => {
               </div>
             </div>
           ) : (
-            /* 6. Audio Sources Switcher + Auto/Manual Probe Ranking */
+            /* 6. Audio Sources Importer + Switcher + Auto/Manual Probe Ranking */
             <div>
-              <div style={{ fontSize: 26, fontWeight: 700, marginBottom: 6 }}>音源测速与切换</div>
-              <div style={{ fontSize: 13, color: '#94a3b8', marginBottom: 16 }}>
-                启动时会自动静默筛选最快可用音源，也可手动一键全量测速排序（切换页面不中断）
+              <input
+                ref={tvSourceFileRef}
+                type="file"
+                accept=".zip,.js,application/zip,text/javascript"
+                multiple
+                style={{ display: 'none' }}
+                onChange={(e) => void handleTvLocalSourceFiles(e)}
+              />
+              <div style={{ fontSize: 26, fontWeight: 700, marginBottom: 6 }}>音源导入、测速与切换</div>
+              <div style={{ fontSize: 13, color: '#94a3b8', marginBottom: 14 }}>
+                支持 U 盘/本地 .zip 压缩包或 .js 脚本一键导入，也支持输入在线音源链接；启动自动筛选最快可用源
               </div>
+
+              {tvImportStatus && (
+                <div
+                  style={{
+                    padding: '10px 16px',
+                    marginBottom: 12,
+                    borderRadius: 10,
+                    backgroundColor: '#fef3c7',
+                    border: '1px solid #fcd34d',
+                    color: '#92400e',
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  {tvImportStatus}
+                </div>
+              )}
 
               {/* Index 0: One-click Speed Probe & Auto-Rank Button */}
               <div
@@ -2303,8 +2437,8 @@ export const TvApp: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  padding: '15px 20px',
-                  marginBottom: 14,
+                  padding: '14px 20px',
+                  marginBottom: 10,
                   borderRadius: 14,
                   backgroundColor: probeSnap.running ? '#ffe4e6' : '#e0f2fe',
                   border: probeSnap.running ? '1px solid #fda4af' : '1px solid #bae6fd',
@@ -2313,12 +2447,12 @@ export const TvApp: React.FC = () => {
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: '#0f172a' }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
                     {probeSnap.running
                       ? `正在测速排序 (${probeSnap.done}/${probeSnap.total})...`
                       : '一键测速并自动优选排序'}
                   </div>
-                  <div style={{ fontSize: 12, color: '#475569', marginTop: 3 }}>
+                  <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
                     {probeSnap.running
                       ? '后台持续测速中，可放心切去听歌；按确认键停止'
                       : '自动测试全部音源可用性与延迟，并把最快音源排到第 1 位'}
@@ -2338,9 +2472,102 @@ export const TvApp: React.FC = () => {
                 </span>
               </div>
 
+              {/* Index 1: Local .zip / .js File Picker Import */}
+              <div
+                data-tv-idx={1}
+                onClick={() => tvSourceFileRef.current?.click()}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '14px 20px',
+                  marginBottom: 10,
+                  borderRadius: 14,
+                  backgroundColor: '#ecfdf5',
+                  border: '1px solid #a7f3d0',
+                  cursor: 'pointer',
+                  ...focusBox(zone === 'content' && contentIdx === 1),
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#065f46' }}>
+                    导入本地音源包 (.zip 压缩包 / .js 脚本)
+                  </div>
+                  <div style={{ fontSize: 12, color: '#047857', marginTop: 2 }}>
+                    按确认键打开电视/U盘文件选择器，一键批量导入自定义音源
+                  </div>
+                </div>
+                <span
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 999,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    backgroundColor: '#059669',
+                    color: '#ffffff',
+                  }}
+                >
+                  选择文件
+                </span>
+              </div>
+
+              {/* Index 2: Online URL Import (.js / .zip URL) */}
+              <div
+                data-tv-idx={2}
+                onClick={triggerTvUrlImport}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '14px 20px',
+                  marginBottom: 14,
+                  borderRadius: 14,
+                  backgroundColor: '#f5f3ff',
+                  border: '1px solid #ddd6fe',
+                  cursor: 'pointer',
+                  ...focusBox(zone === 'content' && contentIdx === 2),
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#4c1d95' }}>
+                    输入在线音源链接导入 (.js / .zip URL)
+                  </div>
+                  <div style={{ fontSize: 12, color: '#6d28d9', marginTop: 2 }}>
+                    无需 U 盘，按确认键输入在线脚本或压缩包直链即可下载导入
+                  </div>
+                </div>
+                <span
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 999,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    backgroundColor: '#7c3aed',
+                    color: '#ffffff',
+                  }}
+                >
+                  输入链接
+                </span>
+              </div>
+
+              {lxSources.length === 0 ? (
+                <div
+                  style={{
+                    padding: '28px 20px',
+                    borderRadius: 14,
+                    backgroundColor: '#ffffff',
+                    border: '1px dashed #cbd5e1',
+                    textAlign: 'center',
+                    color: '#64748b',
+                    fontSize: 14,
+                  }}
+                >
+                  当前暂无已导入音源 · 请使用上方「导入本地音源包」或「输入在线音源链接」添加自定义音源
+                </div>
+              ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {lxSources.map((src, i) => {
-                  const idx = i + 1;
+                  const idx = i + 3;
                   const isFocused = zone === 'content' && contentIdx === idx;
                   const isActive = activeSourceMode === 'lx' && src.active;
                   const report = sourceProbes[src.id];
@@ -2413,6 +2640,7 @@ export const TvApp: React.FC = () => {
                   );
                 })}
               </div>
+              )}
             </div>
           )}
         </main>

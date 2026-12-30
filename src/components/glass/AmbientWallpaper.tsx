@@ -20,6 +20,7 @@ export const AmbientWallpaper: React.FC = () => {
   } = useThemeStore();
 
   const currentTrack = usePlayerStore((s) => s.queue[s.currentIndex] || s.queue[0]);
+  const isFullPlayerOpen = usePlayerStore((s) => s.isFullPlayerOpen);
   const [extractedCols, setExtractedCols] = useState<[string, string, string] | null>(null);
 
   // Folia Major real album cover dominant color extraction (hold previous color while extracting next track to avoid flash)
@@ -92,7 +93,9 @@ export const AmbientWallpaper: React.FC = () => {
           : undefined
       }
     >
-      {!isPureBlack && !isPureWhite && (
+      {/* Pause/unmount the 3 heavy GPU-blurred ambient orbs while FullPlayer covers the screen
+          so Starlight Blue & dark themes have the exact same GPU tile headroom as Pure White! */}
+      {!isFullPlayerOpen && !isPureBlack && !isPureWhite && (
         <>
           <div className="ambient-orb orb-1" />
           <div className="ambient-orb orb-2" />

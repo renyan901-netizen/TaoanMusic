@@ -1,10 +1,16 @@
 # Taoan
 
+### 版本说明（纯离线开源版）
+
+- 本仓库资源**仅提供基础播放以及本地可运行功能**。本地播放可完全离线使用，默认不配置维护者后台，不内置第三方音源脚本。**联网提示**　启动时可能向第三方音乐平台请求榜单。如需完全断网使用，请关闭应用的网络访问权限。
+- **一起听、多端歌单同步需要自行部署服务器**，部署协议与客户端填写方式详见仓库文档 [docs/SELF_HOSTING_GUIDE.md](https://github.com/renyan901-netizen/TaoanMusic/blob/main/docs/SELF_HOSTING_GUIDE.md)。
+- 想快速体验多端同步和一起听功能，可加 Q 群获取：**`1128767687`**。
+
 Taoan 是一款跨平台开源音乐播放器，支持 Android、iOS、Windows 和 Android TV。你可以整理本地曲库、连接自己的 Navidrome 音乐库，或把歌单铺成一面封面墙，从熟悉的唱片里挑一首来听。
 
 ![Taoan 彩胶唱片机与横屏歌词](docs/taoan/01-taoan.jpg)
 
-[版本与下载](https://github.com/renyan901-netizen/TaoanMusic/releases) · [浏览图集](docs/taoan/README.md) · [本地开发](#本地开发) · [版权反馈](COPYRIGHT.md)
+[版本与下载](https://github.com/renyan901-netizen/TaoanMusic/releases) · [浏览图集](docs/taoan/README.md) · [本地开发](#本地开发) · [自建服务教程](docs/SELF_HOSTING_GUIDE.md) · [版权反馈](COPYRIGHT.md)
 
 ## 从唱片架挑一张专辑
 
@@ -32,12 +38,12 @@ Windows 版支持独立悬浮歌词和鼠标滚轮浏览唱片架。Android TV �
 
 | 平台 | 发布记录 | 安装说明 |
 | --- | --- | --- |
-| Android 手机、iOS | [V1.0.3](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.3) | Android 为签名 APK，iOS 为未签名 IPA，需自行签名 |
-| Windows x64、Android TV | [四端合集](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.2) | Windows 安装版、便携版和 TV 安装包的实际版本均为 V1.0.1 |
+| Android 手机版 | [V1.0.3](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.3) | 下载 `Taoan_V1.0.3_OpenSource.apk` |
+| Windows x64 | [V1.0.3](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.3) | 带 Setup 的文件为安装版，另一份为便携版 |
+| Android TV / 投影版 | [V1.0.3](https://github.com/renyan901-netizen/TaoanMusic/releases/tag/V1.0.3) | 下载 `Taoan_TV_V1.0.3_OpenSource.apk`，兼容 Chrome 66 |
+| iOS | [V1.0.3 源码](https://github.com/renyan901-netizen/TaoanMusic/tree/V1.0.3) | 请按 [iOS 构建](#ios-构建) 在 macOS 上用 Xcode 自行构建签名，本次不提供 IPA |
 
-**源码版本说明**　公开源码目前对应 V1.0.2 开发阶段。V1.0.3 标签指向发布时的公开仓库提交，尚未包含该版安装包的全部修改。GitHub 自动生成的源码压缩包不能复现 V1.0.3 安装包。
-
-自行构建时，在线更新、云同步和「一起听」默认关闭。维护者发布的成品可能采用不同的服务配置。自托管方式见[可选的自托管服务](#可选的自托管服务)。
+手机版与 TV 版使用相同包名，请按设备选择安装包。两个 APK 的原生版本均为 V1.0.3（150）。TV 界面可能显示旧的前端版本标识 `t_V0.0.163`，可在系统应用信息中核对版本。
 
 ## 扩展与内容使用
 
@@ -129,7 +135,7 @@ npx cap open ios
 
 `cap sync ios` 会同步网页资源、更新插件并安装 Pods。使用 Xcode 打开的 `ios/App/App.xcworkspace`，选择自己的开发团队与 Bundle Identifier，再运行到设备或通过 **Product → Archive** 归档并按自己的签名方式导出。
 
-iOS 的 Version / Build 分别取自 Xcode 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`，**不会自动继承 `package.json`**。仓库当前的 iOS 工程默认标识为 `com.tamusic.app`，版本为 `1.0`、构建号为 `1`；如需打包 V1.0.2，请自行设置为 `1.0.2` / `149`，并检查实际使用的 Bundle Identifier 与签名配置。仅执行上述同步命令不会复现维护者 Release 中的未签名 IPA。
+iOS 的 Version / Build 分别取自 Xcode 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`，**不会自动继承 `package.json`**。仓库当前的 iOS 工程默认标识为 `com.tamusic.app`，版本为 `1.0`、构建号为 `1`；如需打包 V1.0.3，请自行设置为 `1.0.3` / `150`，并检查实际使用的 Bundle Identifier 与签名配置。
 
 ## Android TV / 投影版构建
 
@@ -153,13 +159,19 @@ Set-Location ..
 
 ## 可选的自托管服务
 
-发布清单、账号云同步和「一起听」默认关闭。需要接入时，将 [services.example](config/services.example) 复制为项目根目录的 .env.local，填写自己的服务地址后重新构建。Vite 会把这些地址编译进客户端，请勿在其中填写凭据或带有私密参数的链接。
+开源版未预设更新清单、多端歌单同步或「一起听」服务地址。完整的协议说明与自部署步骤请查看 **[自建服务配置教程（docs/SELF_HOSTING_GUIDE.md）](docs/SELF_HOSTING_GUIDE.md)**。
+
+支持两种接入方式：
+1. **App 内直接配置（免重新编译）**：
+   - **一起听**：在「一起听」弹窗顶部填写你自建的服务链接并保存。
+   - **多端歌单同步**：在「本地账号」弹窗的「自建多端同步服务（可选）」中填写你的同步接口地址并保存（未预设地址时清空即可关闭同步）。
+2. **构建时预置默认地址**：将 [services.example](config/services.example) 复制为项目根目录的 `.env.local`，填写自己的服务地址后重新构建（请勿填入私密凭据）。
 
 | 配置 | 用途 |
 | --- | --- |
-| VITE_UPDATE_MANIFEST_URL | 更新清单的完整 HTTPS URL。格式为 official / beta 下各自的 android / ios / windows 对象，安装包地址放在 url 字段。 |
-| VITE_LISTEN_TOGETHER_URL | 自托管「一起听」服务的基础 URL，需要支持 /ws/lobby 和 /ws/<房间码>。 |
-| VITE_CLOUD_SYNC_URL | 兼容账号同步协议的自托管 HTTPS 接口，用于注册、登录和同步。配置后，客户端会向此端点发送账号验证及同步数据。 |
+| `VITE_UPDATE_MANIFEST_URL` | 更新清单的完整 HTTPS URL。格式为 `official` / `beta` 下各自的 `android` / `ios` / `windows` 对象，安装包地址放在 `url` 字段。 |
+| `VITE_LISTEN_TOGETHER_URL` | 自托管「一起听」服务的基础 URL，需要支持 `/ws/lobby` 和 `/ws/<房间码>`。 |
+| `VITE_CLOUD_SYNC_URL` | 兼容账号同步协议的自托管 HTTPS 接口，用于注册、登录和同步（`mode: register / login / sync / sync_tracks`）。 |
 
 ## 许可证与致谢
 

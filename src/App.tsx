@@ -26,6 +26,7 @@ import { UpdateModal } from './components/sheets/UpdateModal';
 import { ListenTogetherInviteModal } from './components/sheets/ListenTogetherInviteModal';
 import { PartnerRemarkModal } from './components/sheets/PartnerRemarkModal';
 import { useUpdateStore } from './core/appUpdater';
+import { initPromoBridge, isPromoEmbedMode } from './core/promoBridge';
 import { listenTogether } from './core/listenTogether';
 import { syncCurrentAccountWithCloud } from './core/cloudSync';
 import { HomePage } from './pages/HomePage';
@@ -80,6 +81,13 @@ async function fileToDataUrl(file: File): Promise<string> {
 }
 
 export default function App() {
+  const promoMode = isPromoEmbedMode();
+
+  useEffect(() => {
+    if (!promoMode) return;
+    return initPromoBridge();
+  }, [promoMode]);
+
   const {
     aiThemeId,
     activeGlassStyle,
@@ -88,9 +96,32 @@ export default function App() {
     hydrate: hydrateTheme,
     setGlobalWpCustomDataUrl,
     setStageWpCustomDataUrl,
-  } = useThemeStore();
-  const { hydrate: hydrateSources, getActiveChannelInfo } = useSourceStore();
-  const { hydrate: hydrateLibrary, setHomeTracks } = useLibraryStore();
+  } = useThemeStore(
+    useShallow((s) => ({
+      aiThemeId: s.aiThemeId,
+      activeGlassStyle: s.activeGlassStyle,
+      glassTone: s.glassTone,
+      perfMode: s.perfMode,
+      hydrate: s.hydrate,
+      setGlobalWpCustomDataUrl: s.setGlobalWpCustomDataUrl,
+      setStageWpCustomDataUrl: s.setStageWpCustomDataUrl,
+    }))
+  );
+  const { hydrate: hydrateSources, getActiveChannelInfo } = useSourceStore(
+    useShallow((s) => ({
+      hydrate: s.hydrate,
+      getActiveChannelInfo: s.getActiveChannelInfo,
+      activeSourceMode: s.activeSourceMode,
+      activeOfficialId: s.activeOfficialId,
+      lxSourcesLen: s.lxSources.length,
+    }))
+  );
+  const { hydrate: hydrateLibrary, setHomeTracks } = useLibraryStore(
+    useShallow((s) => ({
+      hydrate: s.hydrate,
+      setHomeTracks: s.setHomeTracks,
+    }))
+  );
   const hydratePlayer = usePlayerStore((s) => s.hydrate);
   const hydrateLocalAuth = useLocalAuthStore((s) => s.hydrate);
   const hydrateListenTogether = useListenTogetherStore((s) => s.hydrate);
@@ -131,7 +162,33 @@ export default function App() {
   const [pullDist, setPullDist] = useState(0);
   const [homeRefreshing, setHomeRefreshing] = useState(false);
   const [topBarHidden, setTopBarHidden] = useState(false);
+  const [homeOccluded, setHomeOccluded] = useState(false);
+  const [playerVisualOpen, setPlayerVisualOpen] = useState(false);
   const topBarHiddenRef = useRef(false);
+
+  // Orchestrate FullPlayer open/close with 1-frame Home pre-warm:
+  // - Opening: FullPlayer slides up smoothly, then hides underlying Home after 460ms (ZERO background bleed-through!)
+  // - Closing: Reveal Home FIRST while opaque FullPlayer still covers screen -> 1 RAF later start silky slide-down (ZERO stutter!)
+  useEffect(() => {
+    if (isFullPlayerOpen) {
+      setPlayerVisualOpen(true);
+      const timer = setTimeout(() => {
+        setHomeOccluded(true);
+      }, 460);
+      return () => clearTimeout(timer);
+    }
+    setHomeOccluded(false);
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setPlayerVisualOpen(false);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [isFullPlayerOpen]);
   const pullStartYRef = useRef<number | null>(null);
   const pullDistRef = useRef(0);
   const prevTabRef = useRef<number>(0);
@@ -185,6 +242,14 @@ export default function App() {
   // Bootstrap stores, LX sandbox, StatusBar, and Android Back button
   useEffect(() => {
     let mounted = true;
+    const bootTimers: Array<ReturnType<typeof setTimeout>> = [];
+    const schedule = (fn: () => void, ms: number) => {
+      const id = setTimeout(() => {
+        if (mounted) fn();
+      }, ms);
+      bootTimers.push(id);
+    };
+
     (async () => {
       await Promise.all([
         hydrateTheme(),
@@ -196,49 +261,45 @@ export default function App() {
       ]);
       if (!mounted) return;
 
-      // Pre-load active LX source script into sandbox
+      // Pre-load active LX source script into sandbox (lightweight, needed for immediate play)
       const activeSrc = useSourceStore.getState().getActiveLxSource();
       if (activeSrc) {
         void loadLxScriptIntoSandbox(activeSrc);
       }
 
-      // Silently keep WY / TX / KG sessions fresh (runs at most once per 6h, never auto-logs out)
-      void keepAlivePlatformSessions();
-
-      // Connect lightweight Listen Together online lobby for 1-click partner invites
-      listenTogether.connectLobby();
+      // Defer heavy network syncs until AFTER LaunchSplash finishes (~1.95s) so splash SVG runs at locked 60fps!
+      schedule(() => {
+        void keepAlivePlatformSessions();
+        listenTogether.connectLobby();
+        void syncWyAccountData();
+        void syncTxAccountData();
+        void syncKgAccountData();
+        void syncBdAccountData();
+        void loadDiscoveryTracks().then(({ tracks: liveTracks }) => {
+          if (mounted && liveTracks.length >= 1) {
+            setHomeTracks(liveTracks);
+            const p = usePlayerStore.getState();
+            if (!p.isPlaying && p.queue[0]?.id?.startsWith('demo_')) {
+              p.setQueueAndPlay(liveTracks, 0, false);
+            }
+          }
+        });
+      }, 1950);
 
       // Silent online update check after launch settles (non-blocking)
-      setTimeout(() => {
-        if (mounted) void useUpdateStore.getState().checkForUpdates(false);
-      }, 2600);
+      schedule(() => {
+        void useUpdateStore.getState().checkForUpdates(false);
+      }, 2800);
 
       // Silent source health auto-probe (runs automatically on launch when >6h expired or new sources added)
-      setTimeout(() => {
-        if (mounted) void maybeStartAutoSourceProbe();
-      }, 3800);
+      schedule(() => {
+        void maybeStartAutoSourceProbe();
+      }, 3900);
 
       // Silent non-destructive cloud account sync (mobile <-> desktop roaming)
-      setTimeout(() => {
-        if (mounted) void syncCurrentAccountWithCloud();
-      }, 4500);
-
-      // Sync logged-in WY / TX / KG / BD playlists if already authenticated
-      void syncWyAccountData();
-      void syncTxAccountData();
-      void syncKgAccountData();
-      void syncBdAccountData();
-
-      // Refresh real discovery tracks (Daily Recommend when WY logged in, or live Hot Chart)
-      void loadDiscoveryTracks().then(({ tracks: liveTracks }) => {
-        if (mounted && liveTracks.length >= 1) {
-          setHomeTracks(liveTracks);
-          const p = usePlayerStore.getState();
-          if (!p.isPlaying && p.queue[0]?.id?.startsWith('demo_')) {
-            p.setQueueAndPlay(liveTracks, 0, false);
-          }
-        }
-      });
+      schedule(() => {
+        void syncCurrentAccountWithCloud();
+      }, 4600);
     })();
 
     if (isNative) {
@@ -270,7 +331,11 @@ export default function App() {
           void CapApp.minimizeApp();
         }
       }).then((h) => {
-        backHandle = h;
+        if (!mounted) {
+          void h.remove();
+        } else {
+          backHandle = h;
+        }
       });
     }
 
@@ -284,6 +349,7 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisSave);
     return () => {
       mounted = false;
+      for (const id of bootTimers) clearTimeout(id);
       document.removeEventListener('visibilitychange', onVisSave);
       void backHandle?.remove();
     };
@@ -499,6 +565,12 @@ export default function App() {
           </div>
         </div>
 
+        {/* Underlying Home Shell (hidden from Chromium compositor while FullPlayer covers the screen -> ZERO bleed-through!
+            Stays 100% static without scale/opacity re-compositing during player open/close for locked 60fps!) */}
+        <div
+          style={homeOccluded ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
+          className="relative flex-1 min-h-0 flex flex-col"
+        >
         {/* Sleek Floating Liquid Glass Top Bar (Xinggui brand mark + live source pill + downloads + theme) */}
         <div
           style={{
@@ -671,6 +743,7 @@ export default function App() {
 
         {/* Floating Collapsible Bottom Dock (truly floating over full-height scrollable content — zero bottom chin!) */}
         <ScrollCollapsibleDock hiddenByBatch={batchMode} />
+        </div>
 
         {/* Global Search Overlay */}
         <SearchOverlay />
@@ -682,7 +755,7 @@ export default function App() {
         <SettingsCenterOverlay onTriggerGlobalWpUpload={() => globalWpInputRef.current?.click()} />
 
         {/* Fullscreen Immersive Player Stage (above Search/Detail/Settings overlays so opening player from anywhere is always visible) */}
-        <FullPlayerStage />
+        <FullPlayerStage visualOpen={playerVisualOpen} />
 
         {/* Universal Liquid Glass Bottom Sheet (highest interactive modal layer) */}
         <LiquidSheet onTriggerStageWpUpload={() => stageWpInputRef.current?.click()} />
@@ -690,20 +763,24 @@ export default function App() {
         {/* Listen Together Flying Danmaku & Quick Reply Bar */}
         <ListenTogetherDanmaku />
 
-        {/* Online Update Modal (Android APK / iOS IPA) */}
-        <UpdateModal />
+        {!promoMode && (
+          <>
+            {/* Online Update Modal (only active when user configures VITE_UPDATE_MANIFEST_URL) */}
+            <UpdateModal />
 
-        {/* Listen Together 1-Click Invite Popup */}
-        <ListenTogetherInviteModal />
+            {/* Listen Together 1-Click Invite Popup */}
+            <ListenTogetherInviteModal />
 
-        {/* Listen Together Partner Remark Editor Modal */}
-        <PartnerRemarkModal />
+            {/* Listen Together Partner Remark Editor Modal */}
+            <PartnerRemarkModal />
 
-        {/* First-Launch Local Auth Gate (shown only when not logged in; never prompts again once remembered) */}
-        <WelcomeAuthGate />
+            {/* First-Launch Local Auth Gate (shown only when not logged in; never prompts again once remembered) */}
+            <WelcomeAuthGate />
 
-        {/* Liquid Glass Logo Launch Animation */}
-        <LaunchSplash />
+            {/* Liquid Glass Logo Launch Animation */}
+            <LaunchSplash />
+          </>
+        )}
       </main>
     </div>
   );

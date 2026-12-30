@@ -18,7 +18,13 @@ import {
   type RoomPermissions,
 } from '../../store/useListenTogetherStore';
 import { generateRoomCode, listenTogether } from '../../core/listenTogether';
-import { loginWithCloudFallback, registerWithCloudCheck, syncCurrentAccountWithCloud } from '../../core/cloudSync';
+import {
+  getCloudSyncUrl,
+  loginWithCloudFallback,
+  registerWithCloudCheck,
+  setCustomCloudSyncUrl,
+  syncCurrentAccountWithCloud,
+} from '../../core/cloudSync';
 import { audioEngine } from '../../core/audioEngine';
 import { useRotatedScroll } from '../../core/useRotatedScroll';
 import { importLxSourceFromInput } from '../../core/lxSandbox';
@@ -460,6 +466,9 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
   const [ltJoinCode, setLtJoinCode] = useState('');
   const [ltChatText, setLtChatText] = useState('');
   const [ltRoomTab, setLtRoomTab] = useState<'chat' | 'members' | 'perms'>('chat');
+  const [customSyncUrlInput, setCustomSyncUrlInput] = useState(() => getCloudSyncUrl());
+  const [customSyncUrlSaved, setCustomSyncUrlSaved] = useState(() => getCloudSyncUrl());
+  const [ltServerDraft, setLtServerDraft] = useState<string | null>(null);
 
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
   const jsFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1628,7 +1637,7 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
             type="text"
             value={naviUrl}
             onChange={(e) => setNaviUrl(e.target.value)}
-            placeholder="服务器地址，如 https://dav.example.com"
+            placeholder="服务器地址，如 https://music.my-nas.home"
             className="w-full px-3 py-2 rounded-xl bg-white/8 border border-white/15 text-xs text-white placeholder-white/40 outline-none"
           />
           <div className="grid grid-cols-2 gap-2">
@@ -2814,19 +2823,52 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
                 退出登录
               </button>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                showToast('正在同步云端数据...');
-                const res = await syncCurrentAccountWithCloud();
-                showToast(res.ok ? '同步完成 · 红心、歌单与一起听已更新' : res.message || '云端同步失败');
-              }}
-              className="w-full py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-[11.5px] font-semibold text-sky-200 tap-spring-sm"
-            >
-              立即同步云端数据
-            </button>
-            <div className="text-[10px] text-white/50 text-center">
-              已开启自动云同步 · 红心、歌单与一起听数据换机不丢失
+            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-white/75 font-medium">自建多端同步服务（可选）</span>
+                <span className={customSyncUrlSaved ? 'text-emerald-300 text-[10px]' : 'text-white/45 text-[10px]'}>
+                  {customSyncUrlSaved ? '已配置自建地址' : '纯离线模式'}
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customSyncUrlInput}
+                  onChange={(e) => setCustomSyncUrlInput(e.target.value)}
+                  placeholder="留空为纯离线；如需同步请填自建 API 地址"
+                  style={{ color: '#ffffff' }}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-white/20 text-[11px] text-white placeholder-white/40 outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const saved = setCustomCloudSyncUrl(customSyncUrlInput);
+                    setCustomSyncUrlInput(saved);
+                    setCustomSyncUrlSaved(saved);
+                    showToast(saved ? '已保存自建同步服务器地址' : '已清空同步地址，当前为纯离线模式');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/15 border border-white/20 text-[11px] font-semibold text-white shrink-0 tap-spring-sm"
+                >
+                  保存
+                </button>
+              </div>
+              {customSyncUrlSaved ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    showToast('正在同步到自建服务器...');
+                    const res = await syncCurrentAccountWithCloud();
+                    showToast(res.ok ? '同步完成 · 红心与歌单已更新' : res.message || '同步失败');
+                  }}
+                  className="w-full py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-[11.5px] font-semibold text-sky-200 tap-spring-sm"
+                >
+                  立即同步到自建服务器
+                </button>
+              ) : (
+                <div className="text-[10px] text-white/50 text-center">
+                  当前为纯离线版 · 所有歌单、红心与资料仅保存在本机
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2857,7 +2899,7 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
               type="text"
               value={authUser}
               onChange={(e) => setAuthUser(e.target.value)}
-              placeholder="输入 2~24 位账号名"
+              placeholder="输入 2~24 位账号名（如 3148056106）"
               style={{ color: '#ffffff' }}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/25 text-[13px] text-white placeholder-white/45 outline-none focus:border-sky-400"
             />
@@ -3454,6 +3496,48 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
       </>
     ) : (
       <>
+        {/* Self-hosted Listen Together Server URL (Required in Open-Source Offline Edition) */}
+        <div className="p-3.5 rounded-[22px] bg-white/6 border border-white/12 space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-[11.5px] font-medium text-white/85">自建一起听服务器链接</label>
+            <span className={lt.workerUrl ? 'text-[10px] text-emerald-300' : 'text-[10px] text-amber-300'}>
+              {lt.workerUrl ? '已配置' : '未配置（纯离线）'}
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={ltServerDraft ?? lt.workerUrl}
+              onChange={(e) => setLtServerDraft(e.target.value)}
+              placeholder="填入你自建的一起听服务地址（https://...）"
+              style={{ color: '#ffffff' }}
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900/90 border border-white/25 text-[12px] text-white placeholder-white/40 outline-none focus:border-sky-400"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const raw = (ltServerDraft ?? lt.workerUrl).trim();
+                lt.setWorkerUrl(raw);
+                setLtServerDraft(null);
+                if (raw) {
+                  listenTogether.connectLobby();
+                  showToast('已保存一起听服务器地址');
+                } else {
+                  showToast('已清空服务器地址，恢复纯离线状态');
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl liquid-glass-pill text-xs font-semibold text-white tap-spring-sm shrink-0"
+            >
+              保存
+            </button>
+          </div>
+          {!lt.workerUrl && (
+            <div className="text-[10.5px] text-white/50">
+              开源离线版默认不连接任何远程服务器；如需使用一起听，请先填写你自建的服务链接。
+            </div>
+          )}
+        </div>
+
         {/* Recent Partners 1-Click Invite (auto-creates room & sends live popup) */}
         {recentInviteBlock}
 
@@ -3461,6 +3545,10 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
         <button
           disabled={lt.connecting}
           onClick={() => {
+            if (!lt.workerUrl) {
+              showToast('请先填写并保存你自建的一起听服务器链接');
+              return;
+            }
             audioEngine.unlockForUserGesture();
             const code = generateRoomCode();
             if (navigator.clipboard) void navigator.clipboard.writeText(code).catch(() => {});
@@ -3486,6 +3574,10 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({ onTriggerStageWpUpload
             <button
               disabled={lt.connecting}
               onClick={() => {
+                if (!lt.workerUrl) {
+                  showToast('请先填写并保存你自建的一起听服务器链接');
+                  return;
+                }
                 audioEngine.unlockForUserGesture();
                 listenTogether.connect(ltJoinCode);
               }}

@@ -54,14 +54,14 @@ android {
         beta {
             dimension "channel"
             applicationId "com.tamusic.app"
-            versionCode 174
-            versionName "t_V0.0.174"
+            versionCode 210
+            versionName "t_V0.0.210"
         }
         official {
             dimension "channel"
             applicationId "com.tananmusic.app"
-            versionCode 149
-            versionName "V1.0.2"
+            versionCode 150
+            versionName "V1.0.3"
         }
     }
     buildTypes {

@@ -165,6 +165,22 @@ export const AboutAppPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Contact / Community Card */}
+      <div className="p-4 rounded-[26px] liquid-glass flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[14px] font-semibold text-white">联系与交流</div>
+          <div className="text-[11.5px] text-white/60 mt-0.5 font-mono">QQ 群：1128767687</div>
+          <div className="text-[10.5px] text-white/45 mt-0.5">问题反馈、功能建议或版权通知可进群联系</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void copyLink('1128767687', 'QQ 群号')}
+          className="px-3.5 py-2 rounded-full liquid-glass-pill text-[11.5px] font-semibold text-white shrink-0 tap-spring-sm"
+        >
+          复制群号
+        </button>
+      </div>
+
       {/* Disclaimer & Copyright Notice */}
       <div className="p-4 rounded-[26px] liquid-glass space-y-2.5">
         <div className="flex items-center gap-2">
@@ -180,7 +196,8 @@ export const AboutAppPage: React.FC = () => {
             2. <span className="text-white/90 font-medium">版权归属与正版支持</span>：软件内展示的音频、歌词、专辑封面与歌单数据版权均归原著作权人及对应音乐平台所有。请尊重知识产权，支持正版音乐服务。
           </p>
           <p>
-            3. <span className="text-white/90 font-medium">许可与使用</span>：项目代码采用 GNU AGPL v3 或更新版本。使用外部音源或媒体时，请遵守其许可与服务条款。
+            3. <span className="text-white/90 font-medium">使用规范</span>：本软件仅供个人非商业性质的日常学习、研究与体验使用，
+            <span className="text-white/90">严禁用于任何商业用途、二次打包售卖或大规模传播</span>。离线下载的测试音频请在 24 小时内自行删除。
           </p>
           <p>
             4. <span className="text-white/90 font-medium">风险自担</span>：用户自行导入或使用的第三方脚本内容由脚本提供方与使用者自行负责，如相关内容涉及侵权，请立即停止使用并联系原平台处理。
@@ -193,7 +210,7 @@ export const AboutAppPage: React.FC = () => {
         <h3 className="text-[14px] font-semibold text-white">隐私与数据说明</h3>
         <div className="space-y-1.5 text-[11.5px] text-white/65 leading-relaxed">
           <p>
-            • 你的音乐平台登录态（Cookie）、自建歌单、听歌记录及自定义音源脚本默认保存在本机。启用自托管同步后，选用的服务可接收同步数据。
+            • 你的音乐平台登录态（Cookie）、自建歌单、听歌记录及自定义音源脚本均仅保存在本机设备中。
           </p>
           <p>
             • 使用 WebDAV 同步功能时，软件会自动执行脱敏过滤，不会上传任何第三方平台的登录凭证或密码。

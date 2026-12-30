@@ -1,19 +1,46 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import fs from 'node:fs';
 
 /**
  * Legacy Android TV / Projector WebView 66 compatibility plugin (ONLY active when VITE_LEGACY_TARGET=1):
  * 1. Transpiles all raw built-in LX source scripts (src/core/sources/**\/*.js?raw) to chrome66 via esbuild
  *    so new Function(scriptCode) works cleanly on WebView 66 (no ?. / ?? / catch {} / 1_000 SyntaxError!).
- * 1. Replaces Unicode 11/12/13 regex property escapes (\p{Extended_Pictographic}, \p{Emoji*}, etc.)
+ * 2. Replaces Unicode 11/12/13 regex property escapes (\p{Extended_Pictographic}, \p{Emoji*}, etc.)
  *    with Unicode 10 \p{So}.
- * 2. Strips :where(...), overflow:clip, inset:0 from emitted CSS.
+ * 3. Strips :where(...), overflow:clip, inset:0 from emitted CSS.
  */
 function legacyWebView66Plugin(): Plugin {
   return {
     name: 'legacy-webview66-compat',
     enforce: 'pre',
+    async load(id) {
+      if (process.env.VITE_LEGACY_TARGET !== '1') return null;
+      if (!id.endsWith('.js?raw')) return null;
+      const cleanPath = id.slice(0, -4);
+      const norm = cleanPath.replace(/\\/g, '/');
+      if (!norm.includes('/src/core/sources/')) return null;
+      if (!fs.existsSync(cleanPath)) return null;
+      const rawCode = fs.readFileSync(cleanPath, 'utf8');
+      // Only transpile scripts that actually contain post-Chrome-66 syntax (?. / ?? / numeric separators / ??= / ||= / &&=),
+      // leaving already Chrome-66-compatible obfuscated scripts untouched so selfDefending traps never trigger!
+      const needsTranspile = /\?\.|\?\?|\d_\d|\|\|=|&&=/.test(rawCode);
+      let safeCode = rawCode;
+      if (needsTranspile) {
+        const res = await transformWithEsbuild(rawCode, cleanPath, {
+          target: 'chrome66',
+          loader: 'js',
+          minify: false,
+        });
+        safeCode = res.code;
+      }
+      safeCode = safeCode.replace(
+        /\\p\{(?:Extended_Pictographic|Emoji_Presentation|Emoji_Component|Emoji|Regional_Indicator|Script=Hanifi_Rohingya|Script=Yezidi)\}/g,
+        '\\p{So}'
+      );
+      return `export default ${JSON.stringify(safeCode)};`;
+    },
     renderChunk(code) {
       if (process.env.VITE_LEGACY_TARGET !== '1') return null;
       const replaced = code.replace(

@@ -24,7 +24,7 @@ import {
 import { aggregateSearch, loadLyricsForTrack } from '../../core/providers';
 import type { LyricLine } from '../../types/music';
 
-export const FullPlayerStage: React.FC = () => {
+export const FullPlayerStage: React.FC<{ visualOpen?: boolean }> = ({ visualOpen }) => {
   const {
     queue,
     currentIndex,
@@ -134,7 +134,10 @@ export const FullPlayerStage: React.FC = () => {
     w: typeof window !== 'undefined' ? window.innerWidth : 390,
     h: typeof window !== 'undefined' ? window.innerHeight : 844,
   }));
-  const [morphPhase, setMorphPhase] = useState<'idle' | 'out' | 'snap' | 'in'>('idle');
+  const [morphPhase, setMorphPhase] = useState<'idle' | 'pre-rotate' | 'rotating'>('idle');
+  const morphFromDegRef = useRef(0);
+  const morphOpIdRef = useRef(0);
+  const morphRafsRef = useRef<number[]>([]);
   const stageSectionRef = useRef<HTMLElement | null>(null);
   const morphTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const [landscapeManualScrolling, setLandscapeManualScrolling] = useState(false);
@@ -166,8 +169,11 @@ export const FullPlayerStage: React.FC = () => {
     : Math.max(18, Math.min(25, Math.round(stageW * 0.025)));
 
   const clearMorphTimers = () => {
+    morphOpIdRef.current += 1;
     for (const id of morphTimersRef.current) clearTimeout(id);
     morphTimersRef.current = [];
+    for (const raf of morphRafsRef.current) cancelAnimationFrame(raf);
+    morphRafsRef.current = [];
   };
 
   const applyImmersiveSystemBars = (hideBars: boolean) => {
@@ -201,7 +207,18 @@ export const FullPlayerStage: React.FC = () => {
   }, [isFullPlayerOpen]);
 
   useEffect(() => {
-    return () => clearMorphTimers();
+    const onVis = () => {
+      if (document.hidden) {
+        // Cancel any in-flight orientation animation immediately when backgrounding so stale RAFs never resurrect!
+        clearMorphTimers();
+        setMorphPhase('idle');
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      clearMorphTimers();
+    };
   }, []);
 
   useEffect(() => {
@@ -214,24 +231,34 @@ export const FullPlayerStage: React.FC = () => {
 
   const toggleStageLandscape = () => {
     const next = !stageLandscape;
+    const prevDeg = isCssRotatedLandscape ? 90 : 0;
     clearMorphTimers();
-    // Phase 1 (0ms -> 125ms): Smoothly dissolve & gently shrink foreground while continuous backdrop stays 100% solid
-    setMorphPhase('out');
-    const tSnap = setTimeout(() => {
-      // Phase 2 (135ms): Disable CSS transition & snap orientation + system bars silently while opacity === 0
-      // (lets Android WebView finish SVG/vinyl texture re-rasterization completely offscreen -> ZERO center flash!)
-      setMorphPhase('snap');
-      setStageLandscape(next);
-      applyImmersiveSystemBars(next);
-    }, 135);
-    const tBloom = setTimeout(() => {
-      // Phase 3: Bloom smoothly back in with gentle GPU spring after layout & SVG textures have settled
-      setMorphPhase('in');
-    }, next ? 260 : 295);
-    const tIdle = setTimeout(() => {
+    const opId = morphOpIdRef.current;
+    morphFromDegRef.current = prevDeg;
+
+    // Single unbroken GPU rotation (0deg <-> 90deg), 100% VISIBLE (ZERO opacity dimming flash, ZERO 45deg layout jump!):
+    // 1. Commit target layout immediately while visually starting at prevDeg with gentle 0.92 depth scale
+    setStageLandscape(next);
+    setMorphPhase('pre-rotate');
+
+    // 2. On next frame (with cancellable RAF handle + opId guard), smoothly rotate directly to final angle & scale 1
+    const r1 = requestAnimationFrame(() => {
+      if (morphOpIdRef.current !== opId) return;
+      const r2 = requestAnimationFrame(() => {
+        if (morphOpIdRef.current !== opId) return;
+        setMorphPhase('rotating');
+      });
+      morphRafsRef.current.push(r2);
+    });
+    morphRafsRef.current.push(r1);
+
+    // 3. Safety settle timer & deferred system bars update AFTER rotation completes
+    const tDone = setTimeout(() => {
+      if (morphOpIdRef.current !== opId) return;
       setMorphPhase('idle');
-    }, next ? 580 : 615);
-    morphTimersRef.current.push(tSnap, tBloom, tIdle);
+      applyImmersiveSystemBars(next);
+    }, 430);
+    morphTimersRef.current.push(tDone);
     showToast(next ? '已切换横屏双栏舞台' : '已恢复竖屏模式');
   };
   const [lyricOffsetSec, setLyricOffsetSec] = useState(0);
@@ -769,10 +796,12 @@ export const FullPlayerStage: React.FC = () => {
   const isCodaLandscapeSplit = !vinylStageOpen && !isLyricView && isLandscapeActive;
   const isLandscapeLyricStage = !vinylStageOpen && isLyricView && isLandscapeActive;
 
+  const effectiveOpen = visualOpen !== undefined ? visualOpen : isFullPlayerOpen;
+
   return (
     <section
       ref={stageSectionRef}
-      className={`full-player stage-dark-scope overflow-hidden ${isFullPlayerOpen ? 'open' : ''} ${
+      className={`full-player stage-dark-scope overflow-hidden ${effectiveOpen ? 'open' : ''} ${
         stageZen ? 'stage-zen-mode' : ''
       }`}
     >
@@ -804,26 +833,24 @@ export const FullPlayerStage: React.FC = () => {
         </div>
         <div className={`wallpaper-dim stage-wp-dim ${stageWp.active ? 'active' : ''}`} />
 
-        {/* Coda Fluid Cover Glow Layer (crossfades smoothly via opacity — NEVER unmounts/remounts!) */}
-        <div
-          className={`absolute inset-0 transition-opacity duration-300 ${
-            isCodaLandscapeSplit && !stageWp.active ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <div
-            className="absolute -inset-12 stage-cover-breathe"
-            style={{ filter: 'blur(48px) saturate(1.85) brightness(0.76)' }}
-          >
-            <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} smoothTransition />
+        {/* Coda Fluid Cover Glow Layer (mounted ONLY when Coda Split is active -> zero hidden 48px blur GPU waste in Vinyl mode!) */}
+        {isCodaLandscapeSplit && !stageWp.active && (
+          <div className="absolute inset-0">
+            <div
+              className="absolute -inset-12 stage-cover-breathe"
+              style={{ filter: 'blur(48px) saturate(1.85) brightness(0.76)' }}
+            >
+              <ArtCover colors={track.colors} coverUrl={track.coverUrl} seed={currentIndex + 1} smoothTransition />
+            </div>
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 32% 48%, rgba(0,0,0,0.12) 0%, rgba(5,7,14,0.46) 62%, rgba(4,6,12,0.72) 100%)',
+              }}
+            />
           </div>
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(ellipse at 32% 48%, rgba(0,0,0,0.12) 0%, rgba(5,7,14,0.46) 62%, rgba(4,6,12,0.72) 100%)',
-            }}
-          />
-        </div>
+        )}
 
         {/* Colored Vinyl Mode Continuous Unrotated Backdrop (stays 100% solid during Portrait <-> Landscape morph -> ZERO flash!) */}
         <div
@@ -903,17 +930,20 @@ export const FullPlayerStage: React.FC = () => {
           top: '50%',
           width: isCssRotatedLandscape ? `${hostSize.h}px` : '100%',
           height: isCssRotatedLandscape ? `${hostSize.w}px` : '100%',
-          opacity: morphPhase === 'out' || morphPhase === 'snap' ? 0 : 1,
-          transform: isCssRotatedLandscape
-            ? `translate(-50%, -50%) rotate(90deg) scale(${morphPhase === 'out' || morphPhase === 'snap' ? 0.94 : 1})`
-            : `translate(-50%, -50%) rotate(0deg) scale(${morphPhase === 'out' || morphPhase === 'snap' ? 0.94 : 1})`,
+          opacity: 1,
+          transform: (() => {
+            const deg =
+              morphPhase === 'pre-rotate'
+                ? morphFromDegRef.current
+                : isCssRotatedLandscape
+                ? 90
+                : 0;
+            const sc = morphPhase === 'pre-rotate' ? 0.92 : 1;
+            return `translate(-50%, -50%) rotate(${deg}deg) scale(${sc})`;
+          })(),
           transition:
-            morphPhase === 'snap'
-              ? 'none'
-              : morphPhase === 'out'
-              ? 'opacity 120ms ease-out, transform 120ms ease-out'
-              : morphPhase === 'in'
-              ? 'opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), transform 300ms cubic-bezier(0.22, 1, 0.36, 1)'
+            morphPhase === 'rotating'
+              ? 'transform 390ms cubic-bezier(0.22, 1, 0.36, 1)'
               : 'none',
           willChange: 'transform, opacity',
           ...(vinylStageOpen
@@ -989,6 +1019,7 @@ export const FullPlayerStage: React.FC = () => {
           currentIndex={currentIndex}
           isPlaying={isPlaying}
           isResolving={isResolving}
+          isPlayerVisible={isFullPlayerOpen}
           currentTime={currentTime}
           duration={duration}
           prevLyricLine={lyrics[activeLyricIdx - 1]?.text || ''}

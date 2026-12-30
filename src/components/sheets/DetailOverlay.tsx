@@ -65,7 +65,24 @@ export const DetailOverlay: React.FC = () => {
     reorderLikedTracks,
     setCustomTrackOrder,
     clearCustomTrackOrder,
-  } = useLibraryStore();
+  } = useLibraryStore(
+    useShallow((s) => ({
+      playlists: s.playlists,
+      platformPlaylists: s.platformPlaylists,
+      playlistTracksMap: s.playlistTracksMap,
+      customTrackOrders: s.customTrackOrders,
+      likedTrackIds: s.likedTrackIds,
+      albums: s.albums,
+      findTrackById: s.findTrackById,
+      tracks: s.tracks,
+      deletePlaylist: s.deletePlaylist,
+      removeTrackFromPlaylist: s.removeTrackFromPlaylist,
+      reorderPlaylistTracks: s.reorderPlaylistTracks,
+      reorderLikedTracks: s.reorderLikedTracks,
+      setCustomTrackOrder: s.setCustomTrackOrder,
+      clearCustomTrackOrder: s.clearCustomTrackOrder,
+    }))
+  );
   const accounts = useSourceStore((s) => s.accounts);
   const activePlatform = useSourceStore((s) => s.activePlatform);
   const [likedTab, setLikedTab] = useState<LikedPlatformTab>('ALL');
@@ -78,6 +95,8 @@ export const DetailOverlay: React.FC = () => {
   const [artistLoadError, setArtistLoadError] = useState(false);
   const [playlistQuery, setPlaylistQuery] = useState('');
   const [coverWallOpen, setCoverWallOpen] = useState(false);
+  // Progressive track rendering: render first 24 rows during slide-in animation (60fps!), then expand smoothly on settle & scroll
+  const [renderLimit, setRenderLimit] = useState(24);
   // Multi-dimensional playlist filter state
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [filterArtist, setFilterArtist] = useState<string>('');
@@ -125,6 +144,19 @@ export const DetailOverlay: React.FC = () => {
       return () => clearTimeout(timer);
     }
   }, [open, isFullPlayerOpen, currentTrackId, scrollToCurrentTrack]);
+
+  // Reset renderLimit to 24 on open/tab-switch so slide-in animation NEVER builds 10,000+ DOM nodes on frame 0!
+  useEffect(() => {
+    if (!open) {
+      setRenderLimit(24);
+      return;
+    }
+    setRenderLimit(24);
+    const tExpand = setTimeout(() => {
+      setRenderLimit((prev) => Math.max(prev, 64));
+    }, 380);
+    return () => clearTimeout(tExpand);
+  }, [open, type, id, likedTab]);
 
   // Reset likedTab to explicitly requested platform (from Profile card) or active platform whenever Liked detail opens
   useEffect(() => {
@@ -229,14 +261,18 @@ export const DetailOverlay: React.FC = () => {
       if (memCached && memCached.length > 0) {
         setRemoteTracks(memCached);
         setLoading(false);
-        warmCoverWallThumbnails(memCached, { maxCount: 96, concurrency: 4 });
+        setTimeout(() => {
+          if (!cancelled) warmCoverWallThumbnails(memCached, { maxCount: 72, concurrency: 3 });
+        }, 450);
       } else {
         setLoading(true);
         void loadCachedLikedTracks(likedTab).then((idbList) => {
           if (!cancelled && seq === artistSeqRef.current && idbList && idbList.length > 0) {
             setRemoteTracks((cur) => (cur.length > 0 ? cur : idbList));
             setLoading(false);
-            warmCoverWallThumbnails(idbList, { maxCount: 96, concurrency: 4 });
+            setTimeout(() => {
+              if (!cancelled) warmCoverWallThumbnails(idbList, { maxCount: 72, concurrency: 3 });
+            }, 450);
           }
         });
       }
@@ -248,7 +284,9 @@ export const DetailOverlay: React.FC = () => {
           setLoading(false);
           if (list.length > 0) {
             saveCachedLikedTracks(likedTab, list);
-            warmCoverWallThumbnails(list, { maxCount: 110, concurrency: 4 });
+            setTimeout(() => {
+              if (!cancelled) warmCoverWallThumbnails(list, { maxCount: 84, concurrency: 3 });
+            }, 500);
           }
         }
       });
@@ -333,9 +371,13 @@ export const DetailOverlay: React.FC = () => {
   }, [type, artistMeta, loading, artistLoadingMore, artistHasMore, artistPage]);
 
   const handleDetailScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    if (type !== 'artist' || !artistHasMore || artistLoadingMore || artistLoadError) return;
     const el = e.currentTarget;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 320) {
+    const distBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distBottom < 560) {
+      setRenderLimit((prev) => (prev < displayTracksLenRef.current ? prev + 60 : prev));
+    }
+    if (type !== 'artist' || !artistHasMore || artistLoadingMore || artistLoadError) return;
+    if (distBottom < 320) {
       void loadMoreArtistTracks();
     }
   };
@@ -1009,7 +1051,7 @@ export const DetailOverlay: React.FC = () => {
           </div>
         ) : (
           <>
-            {visibleTracks.map((t, i) => {
+            {open && (sortMode ? visibleTracks : visibleTracks.slice(0, renderLimit)).map((t, i) => {
               const isCurrent = Boolean(currentTrackId && t.id === currentTrackId);
               const isDraggingThis = sortMode && dragFromIdx === i;
               let shiftY = 0;

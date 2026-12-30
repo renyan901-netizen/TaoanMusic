@@ -11,19 +11,20 @@ export const LaunchSplash: React.FC = () => {
   useEffect(() => {
     let raf2 = 0;
     let exitTimer: ReturnType<typeof setTimeout> | null = null;
-    let doneTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackDoneTimer: ReturnType<typeof setTimeout> | null = null;
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
         setAnimReady(true);
-        exitTimer = setTimeout(() => setPhase('exit'), 1700);
-        doneTimer = setTimeout(() => setPhase('done'), 2100);
+        exitTimer = setTimeout(() => setPhase('exit'), 1650);
+        // Safety fallback in case transitionend doesn't fire (e.g. reduced motion / backgrounded tab)
+        fallbackDoneTimer = setTimeout(() => setPhase('done'), 2250);
       });
     });
     return () => {
       cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
       if (exitTimer) clearTimeout(exitTimer);
-      if (doneTimer) clearTimeout(doneTimer);
+      if (fallbackDoneTimer) clearTimeout(fallbackDoneTimer);
     };
   }, []);
 
@@ -31,6 +32,11 @@ export const LaunchSplash: React.FC = () => {
 
   return (
     <div
+      onTransitionEnd={(e) => {
+        if (phase === 'exit' && e.target === e.currentTarget && e.propertyName === 'opacity') {
+          setPhase('done');
+        }
+      }}
       className={`fixed inset-0 z-[120] flex flex-col items-center justify-center overflow-hidden select-none transition-opacity duration-300 ease-out ${
         phase === 'exit' ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
@@ -109,13 +115,15 @@ export const LaunchSplash: React.FC = () => {
                 <stop offset="100%" stopColor={isLight ? '#9a2f1e' : '#f45d48'} />
               </linearGradient>
             </defs>
-            {/* Left Wave */}
+            {/* Left Wave (strokeDasharray/offset set from frame 0 so it NEVER flashes fully drawn before animReady!) */}
             <path
               d="M3 18V8L9 13V22"
               stroke="url(#taoanSplashWaveGrad)"
               strokeWidth="3.2"
               strokeLinejoin="round"
               strokeLinecap="round"
+              strokeDasharray={48}
+              strokeDashoffset={48}
               className={animReady ? 'taoan-wave-stroke taoan-wave-1' : ''}
             />
             {/* Center Spine */}
@@ -124,6 +132,8 @@ export const LaunchSplash: React.FC = () => {
               stroke="url(#taoanSplashWaveGrad)"
               strokeWidth="3.4"
               strokeLinecap="round"
+              strokeDasharray={48}
+              strokeDashoffset={48}
               className={animReady ? 'taoan-wave-stroke taoan-wave-2' : ''}
             />
             {/* Right Wave */}
@@ -133,6 +143,8 @@ export const LaunchSplash: React.FC = () => {
               strokeWidth="3.2"
               strokeLinejoin="round"
               strokeLinecap="round"
+              strokeDasharray={48}
+              strokeDashoffset={48}
               className={animReady ? 'taoan-wave-stroke taoan-wave-3' : ''}
             />
           </svg>

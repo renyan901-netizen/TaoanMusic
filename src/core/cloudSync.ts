@@ -19,7 +19,36 @@ import { useSourceStore } from '../store/useSourceStore';
 import type { MixedPlaylist, PlayHistoryItem, UnifiedTrack } from '../types/music';
 import type { LxSourceScript } from '../types/source';
 
-const CLOUD_SYNC_URL = import.meta.env.VITE_CLOUD_SYNC_URL?.trim() || '';
+const CUSTOM_CLOUD_SYNC_KEY = 'taoan_custom_cloud_sync_url';
+const ENV_CLOUD_SYNC_URL = import.meta.env.VITE_CLOUD_SYNC_URL?.trim() || '';
+
+export function getCloudSyncUrl(): string {
+  try {
+    const custom = localStorage.getItem(CUSTOM_CLOUD_SYNC_KEY)?.trim();
+    if (custom) return custom;
+  } catch {
+    // ignore
+  }
+  return ENV_CLOUD_SYNC_URL;
+}
+
+export function setCustomCloudSyncUrl(rawUrl: string): string {
+  const cleaned = rawUrl.trim().replace(/\/+$/, '');
+  try {
+    if (cleaned) {
+      localStorage.setItem(CUSTOM_CLOUD_SYNC_KEY, cleaned);
+    } else {
+      localStorage.removeItem(CUSTOM_CLOUD_SYNC_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  return cleaned;
+}
+
+export function isCloudSyncConfigured(): boolean {
+  return Boolean(getCloudSyncUrl());
+}
 
 interface CloudSyncResponse {
   ok: boolean;
@@ -63,11 +92,11 @@ let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
  * (heart/un-heart, create/delete/edit playlist). Zero manual clicks required!
  */
 export function scheduleAutoCloudSync(delayMs = 3000) {
-  if (!CLOUD_SYNC_URL) return;
+  if (!getCloudSyncUrl()) return;
   if (autoSyncTimer) clearTimeout(autoSyncTimer);
   autoSyncTimer = setTimeout(() => {
     autoSyncTimer = null;
-    if (useLocalAuthStore.getState().getCurrentAccount()) {
+    if (getCloudSyncUrl() && useLocalAuthStore.getState().getCurrentAccount()) {
       void syncCurrentAccountWithCloud();
     }
   }, delayMs);
@@ -212,6 +241,8 @@ function buildLocalSnapshot(account: LocalUserAccount, replaceLiked = false) {
  * so 1,000+ tracks NEVER hit Nginx HTTP 413!
  */
 async function uploadTracksChunked(username: string, passwordHash: string) {
+  const syncUrl = getCloudSyncUrl();
+  if (!syncUrl) return;
   const channel = getCurrentChannel();
   const tracks = collectReferencedTracks();
 
@@ -232,7 +263,7 @@ async function uploadTracksChunked(username: string, passwordHash: string) {
 
   for (let i = 0; i < chunks.length; i += 1) {
     await unifiedHttp({
-      url: CLOUD_SYNC_URL,
+      url: syncUrl,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       timeout: 12000,
@@ -344,14 +375,17 @@ export async function registerWithCloudCheck(
     return { ok: false, message: `本地账号「${username}」已存在，请换一个或直接登录` };
   }
 
-  if (!CLOUD_SYNC_URL) return auth.register(username, password, rawDisplayName);
+  const syncUrl = getCloudSyncUrl();
+  if (!syncUrl) {
+    return useLocalAuthStore.getState().register(username, password, rawDisplayName);
+  }
 
   const passwordHash = hashLocalPassword(username, password);
   const candidateUid = String(10000000 + Math.floor(Math.random() * 89999999));
 
   try {
     const res = await unifiedHttp({
-      url: CLOUD_SYNC_URL,
+      url: syncUrl,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       timeout: 9000,
@@ -401,7 +435,10 @@ export async function registerWithCloudCheck(
 export async function syncCurrentAccountWithCloud(options?: {
   replaceLiked?: boolean;
 }): Promise<{ ok: boolean; message?: string }> {
-  if (!CLOUD_SYNC_URL) return { ok: false, message: '当前构建未配置云端同步' };
+  const syncUrl = getCloudSyncUrl();
+  if (!syncUrl) {
+    return { ok: false, message: '当前为纯离线模式，如需多端同步请先配置自建同步服务器地址' };
+  }
   if (syncInFlight) return { ok: false, message: '同步进行中' };
   const acc = useLocalAuthStore.getState().getCurrentAccount();
   if (!acc) return { ok: false, message: '未登录软件账号' };
@@ -410,7 +447,7 @@ export async function syncCurrentAccountWithCloud(options?: {
   try {
     const snapshot = buildLocalSnapshot(acc, Boolean(options?.replaceLiked));
     const res = await unifiedHttp({
-      url: CLOUD_SYNC_URL,
+      url: syncUrl,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       timeout: 12000,
@@ -467,12 +504,15 @@ export async function loginWithCloudFallback(
     return { ok: true, message: localRes.message };
   }
 
-  if (!CLOUD_SYNC_URL) return localRes;
+  const syncUrl = getCloudSyncUrl();
+  if (!syncUrl) {
+    return localRes;
+  }
 
   const passwordHash = hashLocalPassword(username, password);
   try {
     const res = await unifiedHttp({
-      url: CLOUD_SYNC_URL,
+      url: syncUrl,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       timeout: 12000,

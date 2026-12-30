@@ -273,6 +273,7 @@ public class MainActivity extends BridgeActivity {
             window.setAttributes(lp);
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0C1220")));
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -283,6 +284,7 @@ public class MainActivity extends BridgeActivity {
         // Allow WebSocket-driven remote playback (Listen Together) to autoplay without a local tap gesture
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView wv = getBridge().getWebView();
+            wv.setBackgroundColor(Color.parseColor("#0C1220"));
             wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
             wv.addJavascriptInterface(new TvNativeBridge(), "__tvNativeBridge");
         }
@@ -312,6 +314,15 @@ public class MainActivity extends BridgeActivity {
         if (tvModeEnabled) {
             applyTvKeepScreenOn(true);
         }
+        // Force a clean full-surface repaint on foreground return to eliminate stale Android WebView GPU tiles
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().invalidate();
+                }
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     @Override

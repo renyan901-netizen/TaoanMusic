@@ -43,7 +43,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
             fontFamily: 'sans-serif',
           }}
         >
-          <h2 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '8px' }}>TAMusic 启动异常</h2>
+          <h2 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '8px' }}>Taoan 启动异常</h2>
           <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.65)', maxWidth: '320px', wordBreak: 'break-word' }}>
             {this.state.message}
           </p>
@@ -71,7 +71,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0b0f1a' }} />}>
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0c1220' }} />}>
         {isTvMode() ? <TvApp /> : isDesktopMode() ? <DesktopApp /> : <MobileApp />}
       </Suspense>
     </AppErrorBoundary>

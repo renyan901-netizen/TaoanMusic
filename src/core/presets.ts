@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   UnifiedTrack,
   MixedPlaylist,
   FavoriteArtist,
@@ -6,9 +6,10 @@ import type {
   TrackComment,
 } from '../types/music';
 import type { PlatformAccount, LxSourceScript } from '../types/source';
+import { TV_SPECIAL_BUILTIN_SOURCES } from './_tvSpecialSources';
 
 export const APP_NAME = (import.meta.env.VITE_APP_NAME as string) || 'Taoan';
-export const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string) || 'V1.0.2';
+export const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string) || 't_V0.0.163';
 
 export const WALLPAPER_PRESETS = [
   { id: 'aurora', name: '柔光漫染', css: 'radial-gradient(circle at 24% 20%, #2b2d38, #111216 74%)' },
@@ -209,7 +210,8 @@ export const DEFAULT_PLATFORM_ACCOUNTS: PlatformAccount[] = [
   },
 ];
 
-export const DEFAULT_LX_SOURCES: LxSourceScript[] = [];
+export const DEFAULT_LX_SOURCES: LxSourceScript[] =
+  import.meta.env.VITE_TV_SPECIAL_BUILTIN === '1' ? TV_SPECIAL_BUILTIN_SOURCES : [];
 
 export const DEFAULT_MIXED_PLAYLISTS: MixedPlaylist[] = [
   {

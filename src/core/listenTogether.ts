@@ -218,7 +218,7 @@ class ListenTogetherClient {
     const store = useListenTogetherStore.getState();
     const baseUrl = (customWorkerUrl ?? store.workerUrl).trim();
     if (!baseUrl) {
-      usePlayerStore.getState().showToast('当前构建未配置一起听服务器');
+      usePlayerStore.getState().showToast('请先填写 Cloudflare Worker 同步服务器地址');
       return;
     }
     if (customWorkerUrl) store.setWorkerUrl(baseUrl);

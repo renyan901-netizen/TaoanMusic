@@ -181,6 +181,7 @@ export interface ColoredVinylStageProps {
   currentIndex: number;
   isPlaying: boolean;
   isResolving: boolean;
+  isPlayerVisible?: boolean;
   currentTime: number;
   duration: number;
   prevLyricLine?: string;
@@ -202,6 +203,7 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
   currentIndex,
   isPlaying,
   isResolving,
+  isPlayerVisible = true,
   currentTime,
   duration,
   prevLyricLine = '',
@@ -221,7 +223,59 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
   const [materialId, setMaterialId] = useState<VinylMaterialId>(readSavedMaterial);
   const [shelfMotionStyle, setShelfMotionStyle] = useState<ShelfMotionStyleId>(readSavedShelfStyle);
   const [showFloatingLyric, setShowFloatingLyric] = useState(false);
+  const [pageVisible, setPageVisible] = useState(
+    () => (typeof document === 'undefined' ? true : !document.hidden)
+  );
   const [scrubbingPct, setScrubbingPct] = useState<number | null>(null);
+
+  // Unified Android/iOS Foreground Resume Guard:
+  // Suspend CSS spin immediately on background; on foreground return, wait for 2 clean RAF frames
+  // + short settle so Chromium has painted a healthy EGL surface frame before resuming spin.
+  useEffect(() => {
+    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+    let raf1 = 0;
+    let raf2 = 0;
+    const cancelPending = () => {
+      if (resumeTimer) {
+        clearTimeout(resumeTimer);
+        resumeTimer = null;
+      }
+      if (raf1) {
+        cancelAnimationFrame(raf1);
+        raf1 = 0;
+      }
+      if (raf2) {
+        cancelAnimationFrame(raf2);
+        raf2 = 0;
+      }
+    };
+    const scheduleResume = () => {
+      cancelPending();
+      raf1 = requestAnimationFrame(() => {
+        raf1 = 0;
+        raf2 = requestAnimationFrame(() => {
+          raf2 = 0;
+          resumeTimer = setTimeout(() => {
+            resumeTimer = null;
+            if (!document.hidden) setPageVisible(true);
+          }, 80);
+        });
+      });
+    };
+    const onVisChange = () => {
+      if (document.hidden) {
+        cancelPending();
+        setPageVisible(false);
+      } else {
+        scheduleResume();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisChange);
+      cancelPending();
+    };
+  }, []);
   const scrubTrackRef = useRef<HTMLDivElement | null>(null);
   const scrubActiveRef = useRef(false);
 
@@ -391,9 +445,9 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
     }
   }, [gravityEnabled, onShowToast]);
 
-  // Unified 60fps Fluid Physics Engine for 唱片架 (fast touch-flick inertia + gravity water-flow + magnetic settle; 0% CPU at rest!)
+  // Unified 60fps Fluid Physics Engine for 唱片架 (strictly paused when player is collapsed or backgrounded!)
   useEffect(() => {
-    if (activeTab !== 'shelf') return;
+    if (!isPlayerVisible || !pageVisible || activeTab !== 'shelf') return;
 
     const needsGravity = gravityEnabled;
     const hasPendingMotion =
@@ -547,7 +601,7 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
         window.removeEventListener('deviceorientation', onOrient);
       }
     };
-  }, [gravityEnabled, activeTab, isLandscape, physicsWakeTick]);
+  }, [gravityEnabled, activeTab, isLandscape, physicsWakeTick, isPlayerVisible, pageVisible]);
 
   const colors = useMemo(() => {
     const c = track.colors && track.colors.length >= 2 ? track.colors : ['#6366f1', '#4338ca', '#1e1b4b'];
@@ -576,9 +630,13 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
     ? Math.max(300, Math.min(440, Math.floor(stageW * 0.34)))
     : Math.max(200, Math.min(310, Math.floor(stageW * 0.35)));
   const discSize = Math.round(sleeveSize * 0.96);
+  // Fixed internal vinyl SVG raster size (220px): scaled purely on GPU via transform so switching Portrait <-> Landscape
+  // NEVER re-rasterizes the 30-circle SVG or curved textPath (eliminates center record drop/blink in dark themes!)
+  const VINYL_BASE_PX = 220;
+  const vinylGpuScale = discSize / VINYL_BASE_PX;
   const discOverlap = isLandscape ? Math.round(discSize * 0.29) : Math.round(discSize * 0.43);
   const heroTotalW = sleeveSize + discSize - discOverlap;
-  const labelSize = Math.round(discSize * 0.35);
+  const labelSize = Math.round(VINYL_BASE_PX * 0.35);
   const tonearmLength = Math.round(discSize * 0.57);
   const classicalSerifFont = '"Songti SC", "Noto Serif SC", "STSong", "PingFang SC", "Georgia", serif';
 
@@ -940,19 +998,25 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
         {activeTab === 'turntable' && (
           <div className="w-full h-full flex flex-col items-center justify-center relative">
             <div
-              className={`w-full flex items-center justify-center ${
+              className={`relative w-full flex items-center justify-center ${
                 isLandscape ? 'flex-row px-2' : 'flex-col'
               }`}
             >
             {/* Hero Sleeve + Translucent Colored Vinyl + Precision Gimbal Tonearm
-                (Pure GPU scale transition when lyrics reveal; NEVER animates width/height so SVG never flashes!) */}
+                (Pure GPU translate3d + scale transition when lyrics reveal — ZERO width/margin/grid layout reflow!) */}
             <div
               className="relative flex items-center shrink-0"
               style={{
                 width: `${heroTotalW}px`,
                 height: `${sleeveSize}px`,
-                transform: isLandscapeSplitLyric ? 'scale(0.9) translateZ(0)' : 'scale(1) translateZ(0)',
-                transition: 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transform: isLandscape
+                  ? isLandscapeSplitLyric
+                    ? `translate3d(${-Math.round(landscapeLyricColW * 0.44)}px, 0, 0) scale(0.9)`
+                    : 'translate3d(0, 0, 0) scale(1)'
+                  : showFloatingLyric
+                  ? 'translate3d(0, -30px, 0) scale(0.96)'
+                  : 'translate3d(0, 0, 0) scale(1)',
+                transition: 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
                 willChange: 'transform',
               }}
             >
@@ -970,7 +1034,7 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
                 }}
               />
 
-              {/* Translucent Colored Vinyl Disc (slides gently out of sleeve when playing!) */}
+              {/* Translucent Colored Vinyl Disc (strictly z-10 + isolated stacking context so it NEVER pops above z-20 sleeve!) */}
               <div
                 role="button"
                 tabIndex={0}
@@ -979,27 +1043,35 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
                   if (e.key === 'Enter' || e.key === ' ') audioEngine.togglePlay();
                 }}
                 aria-label={isPlaying ? '暂停播放' : '开始播放'}
-                className="absolute cursor-pointer"
+                className="absolute z-10 cursor-pointer"
                 style={{
                   width: `${discSize}px`,
                   height: `${discSize}px`,
                   right: 0,
                   top: `${Math.round((sleeveSize - discSize) / 2)}px`,
-                  transform: isPlaying ? 'translateX(6px)' : 'translateX(0px)',
+                  isolation: 'isolate',
+                  transform: isPlaying ? 'translate3d(6px, 0, 0)' : 'translate3d(0, 0, 0)',
                   transition: 'transform 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  willChange: 'transform',
                 }}
               >
-                {/* Outer Disc Shell (clips rotating surface + fixed optical reflection; contain prevents compositor flash!) */}
+                {/* Fixed-220px GPU-Scaled Outer Disc Shell (NEVER changes SVG pixel layout size -> zero texture eviction!) */}
                 <div
-                  className="relative w-full h-full rounded-full overflow-hidden shadow-[0_18px_42px_-8px_rgba(0,0,0,0.62)]"
+                  className="relative rounded-full overflow-hidden shadow-[0_18px_42px_-8px_rgba(0,0,0,0.62)]"
                   style={{
+                    width: `${VINYL_BASE_PX}px`,
+                    height: `${VINYL_BASE_PX}px`,
+                    transformOrigin: 'top left',
+                    transform: `scale(${vinylGpuScale.toFixed(4)}) translateZ(0)`,
                     border: `1.5px solid ${activeMaterial.rimColor}`,
-                    contain: 'layout paint',
+                    backfaceVisibility: 'hidden',
                   }}
                 >
                   {/* LAYER A (ROTATING): Colored Vinyl Material + Multi-Zone SVG Grooves + Archival Center Paper Label */}
                   <div
-                    className={`absolute inset-0 rounded-full vinyl-disc-spin ${isPlaying ? '' : 'vinyl-paused'}`}
+                    className={`absolute inset-0 rounded-full vinyl-disc-spin ${
+                      isPlaying && isPlayerVisible && pageVisible ? '' : 'vinyl-paused'
+                    }`}
                     style={{ backfaceVisibility: 'hidden' }}
                   >
                     {/* Translucent Vinyl Polymer Base */}
@@ -1217,7 +1289,7 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
                 </button>
               </div>
 
-              {/* Physical Cardboard Album Sleeve (Left foreground, with spine crease & pocket depth shadow) */}
+              {/* Physical Cardboard Album Sleeve (z-20 + GPU-promoted layer so it ALWAYS stays strictly above z-10 vinyl!) */}
               <div
                 onClick={() => setShowFloatingLyric((v) => !v)}
                 className="relative z-20 shrink-0 overflow-hidden cursor-pointer tap-spring-sm"
@@ -1225,6 +1297,9 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
                   width: `${sleeveSize}px`,
                   height: `${sleeveSize}px`,
                   borderRadius: '6px',
+                  transform: 'translate3d(0, 0, 1px)',
+                  backfaceVisibility: 'hidden',
+                  willChange: 'transform',
                   boxShadow:
                     '16px 20px 40px -8px rgba(0,0,0,0.62), 0 0 0 1px rgba(255,255,255,0.16), inset 0 1px 0 rgba(255,255,255,0.28)',
                 }}
@@ -1263,23 +1338,27 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
             </div>
 
             {/* Landscape Right-Side Classical Editorial Liner-Notes Lyric Column
-                (Always mounted in flex-row; expands smoothly 0 -> W so the vinyl glides left organically!) */}
+                (Fixed absolute slot + pure GPU translate3d & opacity -> ZERO width/margin layout reflow!) */}
             {isLandscape && (
               <div
                 onClick={() => {
                   if (showFloatingLyric) setShowFloatingLyric(false);
                 }}
                 style={{
-                  width: showFloatingLyric ? `${landscapeLyricColW}px` : '0px',
-                  marginLeft: showFloatingLyric ? '22px' : '0px',
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: `${landscapeLyricColW}px`,
                   opacity: showFloatingLyric ? 1 : 0,
-                  transform: showFloatingLyric ? 'translate3d(0, 0, 0)' : 'translate3d(26px, 0, 0)',
+                  transform: showFloatingLyric
+                    ? `translate3d(${Math.round(heroTotalW * 0.45 - landscapeLyricColW * 0.44 + 18)}px, -50%, 0)`
+                    : `translate3d(${Math.round(heroTotalW * 0.45 - landscapeLyricColW * 0.44 + 44)}px, -50%, 0)`,
                   pointerEvents: showFloatingLyric ? 'auto' : 'none',
                   transition:
-                    'width 520ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 380ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  willChange: 'width, opacity, transform',
+                    'opacity 340ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  willChange: 'opacity, transform',
                 }}
-                className="overflow-hidden shrink-0 cursor-pointer"
+                className="cursor-pointer"
                 title="点击收起歌词"
               >
                 <div
@@ -1339,9 +1418,15 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
               </div>
             )}
 
-            {/* Portrait Track Meta & Smoothly Collapsible Classical 2-Line Serif Poetry Block */}
+            {/* Portrait Track Meta & Pure-GPU Floating Classical 2-Line Serif Poetry Block (zero grid reflow!) */}
             {!isLandscape && (
-              <div className="mt-5 text-center px-6 max-w-full">
+              <div
+                style={{
+                  transform: showFloatingLyric ? 'translate3d(0, -24px, 0)' : 'translate3d(0, 0, 0)',
+                  transition: 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className="mt-5 text-center px-6 max-w-full"
+              >
                 <div className="text-[16px] font-bold text-white truncate">{track.title}</div>
                 <div className="text-[12px] text-white/65 truncate mt-0.5">{track.artist}</div>
               </div>
@@ -1353,20 +1438,19 @@ export const ColoredVinylStage: React.FC<ColoredVinylStageProps> = ({
                   if (showFloatingLyric) setShowFloatingLyric(false);
                 }}
                 style={{
-                  display: 'grid',
-                  gridTemplateRows: showFloatingLyric ? '1fr' : '0fr',
-                  marginTop: showFloatingLyric ? '14px' : '0px',
+                  height: '74px',
+                  marginTop: '-6px',
                   opacity: showFloatingLyric ? 1 : 0,
-                  transform: showFloatingLyric ? 'translate3d(0, 0, 0)' : 'translate3d(0, 14px, 0)',
+                  transform: showFloatingLyric ? 'translate3d(0, -6px, 0)' : 'translate3d(0, 14px, 0)',
                   pointerEvents: showFloatingLyric ? 'auto' : 'none',
                   transition:
-                    'grid-template-rows 480ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms cubic-bezier(0.22, 1, 0.36, 1), transform 480ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    'opacity 340ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
                   willChange: 'opacity, transform',
                 }}
-                className="w-full max-w-[92%] cursor-pointer"
+                className="w-full max-w-[92%] cursor-pointer overflow-hidden"
                 title="点击收起歌词"
               >
-                <div className="overflow-hidden">
+                <div>
                   <div
                     className="px-5 flex flex-col items-center text-center"
                     style={{ fontFamily: classicalSerifFont }}

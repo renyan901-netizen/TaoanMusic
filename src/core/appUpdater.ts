@@ -223,18 +223,12 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
 
   checkForUpdates: async (manual = false) => {
     if (get().checking) return;
-    if (!UPDATE_MANIFEST_URL) {
-      if (manual) usePlayerStore.getState().showToast('当前构建未配置在线更新');
-      return;
-    }
     set({ checking: true });
     const showToast = usePlayerStore.getState().showToast;
 
     try {
-      const manifestUrl = new URL(UPDATE_MANIFEST_URL);
-      manifestUrl.searchParams.set('t', String(Date.now()));
       const res = await unifiedHttp({
-        url: manifestUrl.toString(),
+        url: `${UPDATE_MANIFEST_URL}?t=${Date.now()}`,
         method: 'GET',
         timeout: 8000,
       });

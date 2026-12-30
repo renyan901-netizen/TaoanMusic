@@ -3,6 +3,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import type { AudioQuality, UnifiedTrack } from '../types/music';
 import type { ResolveResult } from '../types/source';
 import { useSourceStore } from '../store/useSourceStore';
+import { useListenTogetherStore } from '../store/useListenTogetherStore';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { resolveUrlWithLxScript } from './lxSandbox';
 import {
@@ -143,7 +144,7 @@ export async function resolveTrackAudio(
   if (track.platform === 'BL') {
     const bvid = track.platformId || track.songmid;
     if (bvid) {
-
+      const t0 = Date.now();
       let biliUri = await resolveBiliAudioUrl(bvid, track.duration);
       // Retry once after brief backoff (recovers transient iOS lock-screen / CDN hiccups)
       if (!biliUri && !isPreResolve) {
@@ -411,7 +412,6 @@ export async function resolveTrackAudio(
       }
     }
   }
-
   return null;
 }
 
